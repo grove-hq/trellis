@@ -833,6 +833,33 @@ test("--ci fails a pinned file that conflicts with the base branch", () => {
   }
 });
 
+// What the workflow's annotation pass attaches to a PR holding one hit of each
+// kind, given the event that started the run: each annotation's level and file.
+function annotationsOn(event) {
+  const { repo, git, base } = repoWithPin();
+  try {
+    commitFile(git, repo, "pkg/package.json", withLint("true"));
+    commitFile(git, repo, "src/a.ts", `${WEAKENING_LINE}\n`);
+    const head = commitFile(git, repo, "lint.config.js", "export default [];\n");
+    const { out } = runTripwire(repo, ["--ci", "--annotations", base, head], event);
+    return out
+      .trim()
+      .split("\n")
+      .map((line) => line.slice(2, line.indexOf(",")))
+      .sort();
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+}
+
+test("a title or body edit attaches ban and pin errors again and no frame notice", () => {
+  const errors = ["error file=pkg/package.json", "error file=src/a.ts"];
+  const all = [...errors, "notice file=lint.config.js"];
+  assert.deepEqual(annotationsOn({ TRELLIS_EVENT_ACTION: "synchronize" }), all, "a push");
+  assert.deepEqual(annotationsOn({ TRELLIS_EVENT_ACTION: "edited", TRELLIS_BASE_WAS: "release" }), all, "a new base");
+  assert.deepEqual(annotationsOn({ TRELLIS_EVENT_ACTION: "edited", TRELLIS_BASE_WAS: "" }), errors, "a title edit");
+});
+
 test("--local --range checks the range, not uncommitted edits", () => {
   const { repo, git, base } = repoWithPin();
   try {

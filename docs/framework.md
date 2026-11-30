@@ -141,7 +141,7 @@ To confirm it works, open a pull request that changes a frame file. The check fa
 From your repository's root, extract `framework/` from a release of this repository, with `v` set to the release you want:
 
 ```sh
-v=0.3.0; curl -fsSL "https://github.com/grove-hq/trellis/archive/refs/tags/v$v.tar.gz" | tar -xzf - --strip-components=2 "trellis-$v/framework"
+v=0.3.1; curl -fsSL "https://github.com/grove-hq/trellis/archive/refs/tags/v$v.tar.gz" | tar -xzf - --strip-components=2 "trellis-$v/framework"
 ```
 
 This overwrites the copied files. It does not delete a file the release no longer has. The result is a frame change like any other: open it as a pull request, and the owner reads and signs it.
@@ -178,7 +178,7 @@ The block between `# trellis:frame-begin` and `# trellis:frame-end` in `.github/
 
 ### Claude Code hooks
 
-Two hooks in `.claude/hooks/` give [Claude Code](https://claude.com/claude-code) the same findings while it works. To switch them on, add the `hooks` block from `.claude/hooks/settings.example.json` to your `.claude/settings.json`.
+Two hooks in `.claude/hooks/` give [Claude Code](https://claude.com/claude-code) the same findings while it works. To switch them on, add the `hooks` block from `.claude/hooks/settings.example.json` to your `.claude/settings.json`. The hooks' tests fail while a `.claude/settings.json` exists without it.
 
 - **After an edit**, `trellis-edit.mjs` runs the tripwire on the file. Banned text or an unmet pin goes back to the agent as an error, on every edit until it is fixed. A frame file gets one note per session, naming its owner. The edit is already saved, and the hook does not undo it.
 - **At the end of a turn**, `lint-on-stop.mjs` runs ESLint on the files the session edited that have changed since it last linted them. A failure holds the turn open once, so the agent can fix it. After that the turn ends and you are told what still fails. A warning counts where the package's `lint` script has `--max-warnings 0`.

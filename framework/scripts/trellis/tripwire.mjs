@@ -655,7 +655,12 @@ function main(argv) {
   );
   const { hits, ratified } = ratifyFrameHits(found, headChanges, codeowners, signers);
   if (annotate) {
-    for (const line of buildAnnotations(hits)) console.log(line);
+    // A title or body edit leaves the diff as it was, so the frame notice an
+    // earlier run attached still stands. Ban and pin errors are attached again:
+    // they are judged against the base branch as it is now.
+    const sameDiff = process.env.TRELLIS_EVENT_ACTION === "edited" && !process.env.TRELLIS_BASE_WAS;
+    const shown = sameDiff ? hits.filter((h) => h.kind !== "frame") : hits;
+    for (const line of buildAnnotations(shown)) console.log(line);
     process.exit(0);
   }
   // Locally nothing can clear a frame touch, so it is listed but does not fail.

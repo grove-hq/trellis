@@ -5,6 +5,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -17,6 +18,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 
 const HOOKS = dirname(fileURLToPath(import.meta.url));
 const TRIPWIRE = join(HOOKS, "../../scripts/trellis/tripwire.mjs");
@@ -262,5 +264,22 @@ test("the configured commands run the hooks of the checkout the session is in", 
     }
   } finally {
     rmSync(elsewhere, { recursive: true, force: true });
+  }
+});
+
+// The commands are tested from the example, so the settings file Claude Code
+// reads here has to carry the same ones.
+test("this checkout's settings file switches on every hook the example does", (t) => {
+  const settings = join(HOOKS, "../settings.json");
+  if (!existsSync(settings)) return t.skip("no .claude/settings.json here");
+  const active = JSON.parse(readFileSync(settings, "utf8")).hooks ?? {};
+  const example = JSON.parse(readFileSync(join(HOOKS, "settings.example.json"), "utf8")).hooks;
+  for (const [event, entries] of Object.entries(example)) {
+    for (const entry of entries) {
+      assert.ok(
+        (active[event] ?? []).some((have) => isDeepStrictEqual(have, entry)),
+        `.claude/settings.json is missing the ${event} hook from settings.example.json`,
+      );
+    }
   }
 });
