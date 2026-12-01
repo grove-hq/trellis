@@ -377,6 +377,14 @@ test("a ban matches its text wherever it sits on the line", () => {
   assert.deepEqual(hitsFor("+// @ts-ignorefoo"), ["@ts-ignore"]);
 });
 
+test("a ban matches its text in any case, and reports it as written", () => {
+  const nosem = parseBans(JSON.stringify([{ text: "nosem", why: "fixture" }]));
+  for (const line of ["+x = 1  # NOSEM", "+x = 1  # NoSem"]) {
+    const hits = analyzeDiff(modified("src/x.py", [line]), MANIFEST, nosem);
+    assert.deepEqual(hits.map((h) => h.token), ["nosem"], line);
+  }
+});
+
 test("a ban or allow entry missing a field throws, so a typo cannot drop one", () => {
   const whole = { text: "as any", why: "w", allow: [{ files: "a.ts", why: "w" }] };
   assert.equal(parseBans(JSON.stringify([whole])).length, 1);

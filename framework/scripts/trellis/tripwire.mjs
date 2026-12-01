@@ -80,7 +80,8 @@ function escapeRegExp(s) {
 const filled = (value) => typeof value === "string" && value.trim() !== "";
 
 // Parses the bans: a JSON array of { text, why, allow }. A line added outside
-// the frame may not contain `text`. `allow` lists that ban's exceptions as
+// the frame may not contain `text`, in any case, since some tools read their
+// switch-off comments in any case. `allow` lists that ban's exceptions as
 // { files, why, with }: `files` is a path glob, and `with`, when given, is
 // further text the line must also contain, so one lint rule's directive can be
 // allowed without allowing every other. An entry missing a field throws, so a
@@ -203,8 +204,9 @@ export function analyzeDiff(diffText, manifestGlobs, bans = []) {
 
     // Banned text, on added lines only: existing code never blocks a PR.
     for (const { line, text } of f.added) {
+      const lower = text.toLowerCase();
       for (const ban of bans) {
-        if (!text.includes(ban.token) || isAllowed(displayPath, text, ban)) continue;
+        if (!lower.includes(ban.token.toLowerCase()) || isAllowed(displayPath, text, ban)) continue;
         hits.push({ file: displayPath, line, kind: "ban", token: ban.token, message: MESSAGES.weakening(ban.why) });
       }
     }

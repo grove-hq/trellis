@@ -98,7 +98,7 @@ The check fails while a matching file's value differs. It compares the parsed JS
 ]
 ```
 
-A line a pull request adds outside the frame may not contain the text. Lines already in the code are not scanned. `allow` lists the exceptions: `files` is a path, and `with` is further text the line must also contain. To allow a suppression, add the entry in the same commit as the code.
+A line a pull request adds outside the frame may not contain the text, in any case. Lines already in the code are not scanned. `allow` lists the exceptions: `files` is a path, and `with` is further text the line must also contain. To allow a suppression, add the entry in the same commit as the code.
 
 Both files are in the frame, so a changed pin or a new exception is a change the owner signs.
 
@@ -141,7 +141,7 @@ To confirm it works, open a pull request that changes a frame file. The check fa
 From your repository's root, extract `framework/` from a release of this repository, with `v` set to the release you want:
 
 ```sh
-v=0.3.1; curl -fsSL "https://github.com/grove-hq/trellis/archive/refs/tags/v$v.tar.gz" | tar -xzf - --strip-components=2 "trellis-$v/framework"
+v=0.3.2; curl -fsSL "https://github.com/grove-hq/trellis/archive/refs/tags/v$v.tar.gz" | tar -xzf - --strip-components=2 "trellis-$v/framework"
 ```
 
 This overwrites the copied files. It does not delete a file the release no longer has. The result is a frame change like any other: open it as a pull request, and the owner reads and signs it.
