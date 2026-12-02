@@ -54,7 +54,7 @@ export function review({ target, base, head, frameRef, show = (text) => process.
     (f) => `  https://github.com/${repo}/pull/${pr}/files#diff-${createHash("sha256").update(f).digest("hex")}`,
   );
   show(
-    `\nRead each change, with the PR at ${head.slice(0, 7)}:\n${links.join("\n")}\n\nThe statement to sign:\n\n${statement}\n`,
+    `\nRead each change, with the PR at ${head.slice(0, 7)}:\n${links.join("\n")}\n\nThe text being signed:\n\n${statement}\n`,
   );
   return codeOf(statement);
 }
@@ -156,8 +156,9 @@ async function main([pr, flag, code]) {
   else {
     console.log(
       [
-        "Nothing is signed yet. The file's code owner reads the changes at the links above; an",
-        "agent running this gives them the links and waits for their yes. Then:",
+        "Nothing is signed yet. An agent running this shows the file's code owner everything above",
+        "(the files, the links and the text being signed) and waits for their yes. A yes given",
+        "before they saw this output does not count. Then:",
         "",
         `  node scripts/trellis/ratify.mjs ${pr} --sign ${result}`,
       ].join("\n"),
