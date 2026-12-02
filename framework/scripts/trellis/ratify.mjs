@@ -156,8 +156,8 @@ async function main([pr, flag, code]) {
   else {
     console.log(
       [
-        "Nothing is signed yet. An agent running this shows the file's code owner everything above,",
-        "the files, the links and the statement, and waits for their yes. A yes given before they",
+        "Nothing is signed yet. An agent running this shows the file's code owner everything above",
+        "(the files, the links and the statement) and waits for their yes. A yes given before they",
         "saw this output does not count. Then:",
         "",
         `  node scripts/trellis/ratify.mjs ${pr} --sign ${result}`,
