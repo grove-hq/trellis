@@ -1,5 +1,7 @@
 # Trellis
 
+Read the announcement: [Trellis is open source](https://grovehq.com/blog/trellis-open-source).
+
 ## Why every codebase needs a trellis
 
 We want coding agents (that are part of a [software factory](https://grovehq.com/blog/software-factory)) to have more and more autonomy, up to and including approving and merging each other's PRs.
