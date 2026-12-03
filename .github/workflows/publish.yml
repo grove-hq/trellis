@@ -1,7 +1,8 @@
 name: Publish to npm
 
 # Publishes `@grovehq/trellis` to npm when a push to main carries a package.json
-# version npm does not have yet. Dispatch it by hand to retry a failed run.
+# version npm does not have yet, then tags it and opens its GitHub release.
+# Dispatch it by hand to retry a failed run.
 #
 # The merge that raises the version is the release: nothing approves it
 # afterwards. The workflow authenticates through npm trusted publishing, so
@@ -86,3 +87,21 @@ jobs:
           # No package script runs beside the OIDC credential. The "./" matters:
           # npm reads a bare "package/x.tgz" as a GitHub "owner/repo".
           npx --yes npm@11.21.0 publish ./package/*.tgz --ignore-scripts --access public
+
+  release:
+    needs: [pack, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Tag the version and open its release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.pack.outputs.version }}
+        run: |
+          if gh release view "v${VERSION}" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "v${VERSION} already has a release."
+            exit 0
+          fi
+          gh release create "v${VERSION}" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --generate-notes
