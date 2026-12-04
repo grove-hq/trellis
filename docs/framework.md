@@ -134,6 +134,16 @@ Leave the bypass list empty. Anyone on it can merge past a failed check, so they
 
 Do this after the pull request that adds the framework has merged. Until the workflow is on the default branch no pull request gets a `Trellis` run, and a required check that never reports blocks every merge, that pull request's included.
 
+In a public repository, GitHub [blocks `pull_request_target` by default](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target), so every `Trellis` run ends in `startup_failure` and no pull request can merge. In your repository's settings, under Actions, Policies, add an active policy that restricts events. It is an allowlist, so it must name every event your workflows use, not only `pull_request_target`. The framework's two workflows use `pull_request_target` and `issue_comment`. With the GitHub CLI, editing `allowed_events` to match your workflows:
+
+```sh
+gh api -X POST -H "X-GitHub-Api-Version: 2026-03-10" repos/OWNER/REPO/actions/policies --input - <<'EOF'
+{"name":"Allow the events our workflows use","enforcement":"active","rules":[{"type":"restrict_action_events","parameters":{"allowed_events":["pull_request_target","pull_request","push","issue_comment"]}}]}
+EOF
+```
+
+The trigger is safe here because the workflow and the check script run from the base branch. The pull request's code is fetched only to diff it, and is never installed or run.
+
 To confirm it works, open a pull request that changes a frame file. The check fails, and the pull request cannot be merged until the file's owner signs.
 
 ### Updating the copy
