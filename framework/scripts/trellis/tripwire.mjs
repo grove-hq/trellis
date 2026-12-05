@@ -82,7 +82,7 @@ const filled = (value) => typeof value === "string" && value.trim() !== "";
 // Parses the bans: a JSON array of { text, why, allow }. A line added outside
 // the frame may not contain `text`, in any case, since some tools read their
 // switch-off comments in any case. `allow` lists that ban's exceptions as
-// { files, why, with }: `files` is a path glob, and `with`, when given, is
+// { files, why, with }: `files` is a CODEOWNERS pattern, and `with`, when given, is
 // further text the line must also contain, so one lint rule's directive can be
 // allowed without allowing every other. An entry missing a field throws, so a
 // typo cannot drop a ban.
@@ -113,20 +113,65 @@ function isAllowed(filePath, lineText, ban) {
   );
 }
 
-export function matchesManifest(filePath, globs) {
-  return globs.some((glob) => {
-    let g = glob.startsWith("/") ? glob.slice(1) : glob;
-    if (g.endsWith("/")) {
-      return filePath.startsWith(g) || filePath === g.slice(0, -1);
+// True when a repo-relative file path matches any of `patterns`, each read as
+// GitHub reads a CODEOWNERS pattern.
+export function matchesManifest(filePath, patterns) {
+  return patterns.some((pattern) => codeownersRegExp(pattern)?.test(filePath));
+}
+
+const compiled = new Map();
+
+function codeownersRegExp(pattern) {
+  if (!compiled.has(pattern)) compiled.set(pattern, compileCodeowners(pattern));
+  return compiled.get(pattern);
+}
+
+// gitignore's pattern rules, as CODEOWNERS uses them: null for a pattern that
+// matches nothing. GitHub documents `!` and an escaped leading `#` as not
+// working, and `[ ]` as no range, so brackets are literal.
+function compileCodeowners(pattern) {
+  if (pattern.startsWith("!") || pattern.startsWith("\\#")) return null;
+  const dirOnly = pattern.endsWith("/");
+  const body = dirOnly ? pattern.slice(0, -1) : pattern;
+  // A slash at the start or in the middle anchors the pattern at the root.
+  const anchored = body.includes("/");
+  const segments = body.replace(/^\//, "").split("/");
+  if (segments.join("") === "") return null;
+
+  let re = anchored ? "^" : "^(?:.*/)?";
+  for (const [i, segment] of segments.entries()) {
+    const last = i === segments.length - 1;
+    if (segment === "**") {
+      re += last ? ".+" : "(?:.*/)?";
+      continue;
     }
-    if (/[*?[]/.test(g)) {
-      const re = new RegExp(
-        `^${g.split("*").map(escapeRegExp).join("[^/]*").replaceAll("\\?", "[^/]")}$`,
-      );
-      return re.test(filePath);
-    }
-    return filePath === g;
-  });
+    const part = segmentRegExp(segment);
+    if (part === null) return null;
+    re += last ? part : `${part}/`;
+  }
+  // A match on a directory covers everything in it. GitHub's one exception:
+  // `docs/*` matches the files in docs, not those nested deeper.
+  const directChildren = anchored && segments.at(-1) === "*" && segments.at(-2) !== "**";
+  if (dirOnly) re += "/.+";
+  else if (!directChildren) re += "(?:/.+)?";
+  return new RegExp(`${re}$`);
+}
+
+// One path segment: `*` and `?` stop at a slash, a backslash escapes the next
+// character, and a trailing backslash makes the pattern invalid (null).
+function segmentRegExp(segment) {
+  let re = "";
+  for (let i = 0; i < segment.length; i += 1) {
+    const ch = segment[i];
+    if (ch === "\\") {
+      i += 1;
+      if (i === segment.length) return null;
+      re += escapeRegExp(segment[i]);
+    } else if (ch === "*") re += "[^/]*";
+    else if (ch === "?") re += "[^/]";
+    else re += escapeRegExp(ch);
+  }
+  return re;
 }
 
 // Parses `git diff --unified=0` output. Context lines (leading space) never
@@ -218,7 +263,7 @@ export function analyzeDiff(diffText, manifestGlobs, bans = []) {
 export const JSON_PINS_PATH = ".trellis/json-pins.json";
 
 // Parses the pins: a JSON array of { files, key, value, why }. `files` is a
-// path glob, `key` a dot-separated path into each matching file's JSON, and
+// CODEOWNERS pattern, `key` a dot-separated path into each matching file's JSON, and
 // `value` what that key must hold; null means the key must be absent. An entry
 // missing a field throws, so a typo cannot drop a pin.
 export function parseJsonPins(text) {
