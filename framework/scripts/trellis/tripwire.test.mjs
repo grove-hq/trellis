@@ -1,7 +1,7 @@
 // Trellis frame — changes here require human ratification and will fail the Trellis check.
 
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   mkdirSync,
@@ -146,6 +146,148 @@ test("frame paths match the manifest; nearby non-frame paths do not", () => {
   }
   for (const p of negatives) {
     assert.ok(!matchesManifest(p, MANIFEST), `expected no frame match: ${p}`);
+  }
+});
+
+// [pattern, path, matches]: the examples in GitHub's "About code owners" and
+// in gitignore's PATTERN FORMAT and EXAMPLES, which CODEOWNERS defers to.
+const DOCUMENTED = [
+  // GitHub: `*` owns everything.
+  ["*", "README.md", true],
+  ["*", "a/b/c.js", true],
+  // GitHub: `*.js` owns JS files anywhere.
+  ["*.js", "app.js", true],
+  ["*.js", "src/deep/app.js", true],
+  ["*.js", "app.ts", false],
+  // GitHub: `/build/logs/` owns the directory at the root and its subdirectories.
+  ["/build/logs/", "build/logs/a.log", true],
+  ["/build/logs/", "build/logs/old/a.log", true],
+  ["/build/logs/", "x/build/logs/a.log", false],
+  // GitHub: `docs/*` owns docs/getting-started.md but not nested files.
+  ["docs/*", "docs/getting-started.md", true],
+  ["docs/*", "docs/build-app/troubleshooting.md", false],
+  ["docs/*", "x/docs/getting-started.md", false],
+  // GitHub: `apps/` owns any file in an apps directory anywhere.
+  ["apps/", "apps/a.js", true],
+  ["apps/", "x/y/apps/z/a.js", true],
+  ["apps/", "apps", false],
+  // GitHub: `/docs/` owns the root docs directory and its subdirectories.
+  ["/docs/", "docs/a/b.md", true],
+  ["/docs/", "x/docs/b.md", false],
+  // GitHub: `**/logs` owns any file in a logs directory.
+  ["**/logs", "build/logs/a", true],
+  ["**/logs", "deeply/nested/logs/a", true],
+  ["**/logs", "logs/a", true],
+  // GitHub: `/apps/github` names a subdirectory and covers what is in it.
+  ["/apps/github", "apps/github/a.js", true],
+  ["/apps/github", "apps/github", true],
+  ["/apps/github", "apps/githubx/a.js", false],
+  // GitHub: paths are case sensitive.
+  ["/README.md", "readme.md", false],
+  // gitignore: `hello.*` matches at any level; `/hello.*` only at the root.
+  ["hello.*", "a/hello.java", true],
+  ["/hello.*", "hello.txt", true],
+  ["/hello.*", "a/hello.java", false],
+  // gitignore: `doc/frotz/` is root-relative; `frotz/` matches at any level.
+  ["doc/frotz/", "doc/frotz/a", true],
+  ["doc/frotz/", "a/doc/frotz/b", false],
+  ["frotz/", "a/frotz/b", true],
+  // gitignore: a trailing slash matches only a directory, not a file.
+  ["foo/", "foo", false],
+  // gitignore: `doc/frotz` and `/doc/frotz` are the same.
+  ["doc/frotz", "doc/frotz", true],
+  ["doc/frotz", "a/doc/frotz", false],
+  // gitignore: `*` and `?` do not match a slash.
+  ["/a*c", "a/c", false],
+  ["/a?c", "a/c", false],
+  ["/a?c", "abc", true],
+  // gitignore: `**/foo/bar` matches bar directly under foo, anywhere.
+  ["**/foo/bar", "x/y/foo/bar", true],
+  ["**/foo/bar", "foo/x/bar", false],
+  // gitignore: `abc/**` matches everything inside abc, not abc itself.
+  ["abc/**", "abc/x/y/z", true],
+  ["abc/**", "abc", false],
+  // gitignore: `a/**/b` matches zero or more directories.
+  ["a/**/b", "a/b", true],
+  ["a/**/b", "a/x/y/b", true],
+  // gitignore: other consecutive asterisks are regular asterisks.
+  ["/a**c", "abbc", true],
+  ["/a**c", "ab/c", false],
+  // gitignore: a backslash escapes any character; one at the end never matches.
+  ["/\\*", "*", true],
+  ["/\\*", "a", false],
+  ["/a\\", "a", false],
+];
+
+test("a pattern matches as GitHub's CODEOWNERS and gitignore docs say", () => {
+  for (const [pattern, path, expected] of DOCUMENTED) {
+    assert.equal(matchesManifest(path, [pattern]), expected, `${pattern} against ${path}`);
+  }
+});
+
+// The gitignore forms GitHub says do not work in CODEOWNERS.
+test("negation and an escaped leading # match nothing; brackets match themselves", () => {
+  assert.equal(matchesManifest("foo", ["!foo"]), false);
+  assert.equal(matchesManifest("!foo", ["!foo"]), false);
+  assert.equal(matchesManifest("#foo", ["\\#foo"]), false);
+  assert.equal(matchesManifest("app/[id]/page.tsx", ["/app/[id]/"]), true);
+  assert.equal(matchesManifest("app/i/page.tsx", ["/app/[id]/"]), false);
+});
+
+// Git's own matcher, over one pattern at a time, or null where git is missing.
+function gitMatcher() {
+  if (spawnSync("git", ["--version"]).status !== 0) return null;
+  const dir = mkdtempSync(join(tmpdir(), "trellis-gitignore-"));
+  execFileSync("git", ["init", "-q", join(dir, "repo")]);
+  const excludes = join(dir, "excludes");
+  const matched = (pattern, paths) => {
+    writeFileSync(excludes, `${pattern}\n`);
+    const run = spawnSync(
+      "git",
+      ["-c", `core.excludesFile=${excludes}`, "-c", "core.ignorecase=false", "check-ignore", "--no-index", "--stdin", "-z"],
+      { cwd: join(dir, "repo"), input: paths.join("\0"), encoding: "utf8" },
+    );
+    if (run.status > 1) throw new Error(run.stderr);
+    return new Set(run.stdout.split("\0").filter(Boolean));
+  };
+  return { matched, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+const ORACLE_SEGMENTS = ["foo", "*.js", "f?o", "fo*", "*", "**", ".hidden", ".*", "a.b", "a+b", "(p)", "$d", "foo**", "**o", "\\*", "a\\.b"];
+const ORACLE_SHAPES = [
+  (s) => s, (s) => `/${s}`, (s) => `${s}/`, (s) => `/${s}/`, (s) => `**/${s}`, (s) => `**/${s}/`,
+  (s) => `x/${s}`, (s) => `/x/${s}`, (s) => `x/${s}/`, (s) => `x/**/${s}`, (s) => `${s}/**`, (s) => `/${s}/**`,
+  (s) => `x/*/${s}`, (s) => `*/${s}`, (s) => `${s}/y`, (s) => `**/${s}/y`,
+];
+const ORACLE_PATHS = [
+  "foo", "foo.js", "fxo", "fooo", "Foo", ".hidden", "a.b", "axb", "a+b", "aab", "(p)", "$d", "*", "o",
+  "x/foo", "x/foo.js", "x/FOO.JS", "x/y", "x/.hidden", "x/a.b", "x/axb/y", "x/*",
+  "x/foo/y", "x/foo/y/z.js", "x/z/foo", "x/z/w/foo", "x/z/foo/y", "x/z/w/foo/y",
+  "foo/y", "foo/x/y", "foo/bar.js", "y/x/foo", "y/x/foo/y", "q/x/y",
+  "a.b/y", "axb/y", "a+b/y", "(p)/y", "$d/y", ".hidden/y", "*/y", "f/o", "fo/o", "a/b", "x/f/o",
+];
+
+// CODEOWNERS is gitignore's matching minus the forms GitHub documents as not
+// working, which are not generated here, and with one documented difference: a
+// pattern ending `/*` matches its directory's files, not what is nested deeper
+// (`**/*` still reaches every depth through its `**`).
+test("a pattern matches the paths git's own gitignore matcher does", (t) => {
+  const git = gitMatcher();
+  if (!git) return t.skip("git is not installed");
+  try {
+    for (const segment of ORACLE_SEGMENTS) {
+      for (const pattern of ORACLE_SHAPES.map((shape) => shape(segment))) {
+        const expected = git.matched(pattern, ORACLE_PATHS);
+        const segments = pattern.split("/");
+        if (segments.length > 1 && segments.at(-1) === "*" && segments.at(-2) !== "**") {
+          for (const nested of git.matched(`${pattern}/`, ORACLE_PATHS)) expected.delete(nested);
+        }
+        const actual = ORACLE_PATHS.filter((path) => matchesManifest(path, [pattern]));
+        assert.deepEqual(actual, ORACLE_PATHS.filter((path) => expected.has(path)), pattern);
+      }
+    }
+  } finally {
+    git.cleanup();
   }
 });
 
