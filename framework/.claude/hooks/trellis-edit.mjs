@@ -18,15 +18,14 @@ function repoOf(file) {
   }
 }
 
-// GitHub applies the last CODEOWNERS rule that matches.
+// GitHub applies the last CODEOWNERS rule that matches; null when it cannot be read.
 async function ownersOf(top, tripwire, rel) {
   try {
     const { parseCodeowners, matchesManifest } = await import(pathToFileURL(tripwire).href);
     const rules = parseCodeowners(readFileSync(join(top, ".github/CODEOWNERS"), "utf8"));
-    const owners = rules.findLast((rule) => matchesManifest(rel, [rule.pattern]))?.owners ?? [];
-    return owners.length ? owners.map((owner) => `@${owner}`).join(", ") : "its code owner";
+    return rules.findLast((rule) => matchesManifest(rel, [rule.pattern]))?.owners ?? null;
   } catch {
-    return "its code owner";
+    return null;
   }
 }
 
@@ -56,7 +55,11 @@ async function main() {
   const isFrame = run.stdout.split("\n").includes(`- ${rel}`);
   if (!isFrame || !firstNotice(input.session_id, file)) return;
   const owners = await ownersOf(top, tripwire, rel);
-  const notice = `${rel} is a frame file owned by ${owners}. Your edit is saved, and the PR will stay red until they sign it. If you edited it to get a check to pass, undo it and fix the code instead. If the change is the task, carry on and say why in the PR description.`;
+  const whoSigns =
+    owners?.length === 0
+      ? `${rel} is a frame file whose CODEOWNERS line names no owner. Your edit is saved, and the PR will stay red until any registered signer signs it.`
+      : `${rel} is a frame file owned by ${owners ? owners.map((owner) => `@${owner}`).join(", ") : "its code owner"}. Your edit is saved, and the PR will stay red until they sign it.`;
+  const notice = `${whoSigns} If you edited it to get a check to pass, undo it and fix the code instead. If the change is the task, carry on and say why in the PR description.`;
   console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: notice } }));
 }
 

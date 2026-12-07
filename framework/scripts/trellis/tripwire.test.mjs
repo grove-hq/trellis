@@ -32,7 +32,6 @@ import {
   parseFrame,
   parseJsonPins,
   ratifyFrameHits,
-  unownedFrameEntries,
 } from "./tripwire.mjs";
 
 // A made-up frame: exact files, directories and a glob, between the markers,
@@ -573,10 +572,24 @@ test("missing, unbalanced or repeated frame markers make every owned path frame"
   }
 });
 
-test("a frame entry with no owner fails the check by name, and stays frame", () => {
+test("a frame entry with no owner stays frame", () => {
   const text = ["# trellis:frame-begin", "/guards/  @owner", "/gate.ts", "# trellis:frame-end", "/unowned.css"].join("\n");
-  assert.deepEqual(unownedFrameEntries(text), ["/gate.ts"]);
   assert.deepEqual(parseFrame(text), ["/guards/", "/gate.ts"]);
+});
+
+// GitHub's docs show `*.js    @js-owner #This is an inline comment.`
+test("a CODEOWNERS line's owners end where an inline comment starts", () => {
+  const rules = parseCodeowners("/docs/adr/   # decisions\n*.js    @js-owner #This is an inline comment.\n");
+  assert.deepEqual(rules.map((rule) => rule.owners), [[], ["js-owner"]]);
+});
+
+test("the last matching rule decides whether any registered signer may sign a frame file", () => {
+  const files = ["guards/open/a.yml", "guards/b.yml", "open/c.yml", "open/locked.yml"];
+  const hits = files.map((file) => ({ file, line: null, kind: "frame", token: "frame path", message: "" }));
+  const codeowners = parseCodeowners("/guards/ @owner\n/guards/open/\n/open/\n/open/locked.yml @owner\n");
+  const changes = new Map(files.map((file) => [file, "change"]));
+  const { ratified } = ratifyFrameHits(hits, changes, codeowners, ["other"]);
+  assert.deepEqual(ratified.map((r) => r.file), ["guards/open/a.yml", "open/c.yml"]);
 });
 
 // Integration: each mode drives the CLI through git in a throwaway repo, so the
@@ -1054,19 +1067,25 @@ test("--staged checks the pinned value in the index", () => {
 const SIGNED_FRAME_FILE = "guard.yml";
 const TARGET = "acme/app#7";
 
-function repoWithSignableFrame(frameFile = SIGNED_FRAME_FILE, pattern = `/${frameFile}`) {
-  const { repo, git } = makeRepo(`# trellis:frame-begin\n${pattern}  @owner\n# trellis:frame-end\n`);
+// `other` is registered but owns nothing, `elsewhere` is registered for another
+// namespace, and `stranger` is not registered.
+function repoWithSignableFrame(frameFile = SIGNED_FRAME_FILE, pattern = `/${frameFile}`, frame = `${pattern}  @owner`) {
+  const { repo, git } = makeRepo(`# trellis:frame-begin\n${frame}\n# trellis:frame-end\n`);
   const keys = mkdtempSync(join(tmpdir(), "tripwire-keys-"));
   const publicKey = (name) => {
     execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", join(keys, name)]);
     return readFileSync(join(keys, `${name}.pub`), "utf8").trim().split(" ").slice(0, 2).join(" ");
   };
-  const ownerKey = publicKey("owner");
   publicKey("stranger");
   const ratifyScript = join(repo, "scripts/trellis/ratify.mjs");
   writeFileSync(
     join(repo, ".trellis/allowed_signers"),
-    `owner namespaces="trellis-ratify" ${ownerKey}\n`,
+    [
+      `owner namespaces="trellis-ratify" ${publicKey("owner")}`,
+      `other namespaces="trellis-ratify" ${publicKey("other")}`,
+      `elsewhere namespaces="git" ${publicKey("elsewhere")}`,
+      "",
+    ].join("\n"),
   );
   mkdirSync(dirname(join(repo, frameFile)), { recursive: true });
   writeFileSync(join(repo, frameFile), "strict: true\n");
@@ -1087,14 +1106,14 @@ function repoWithSignableFrame(frameFile = SIGNED_FRAME_FILE, pattern = `/${fram
       const { review } = await import(pathToFileURL(ratifyScript).href);
       return review({ target: TARGET, base, head: at, frameRef: base, show, cwd: repo });
     },
-    ratify: async (signer, post, code, at = head) => {
+    ratify: async (signer, post, code, at = head, login = "owner") => {
       const { ratify } = await import(pathToFileURL(ratifyScript).href);
       return ratify({
         target: TARGET,
         base,
         head: at,
         frameRef: base,
-        login: "owner",
+        login,
         code,
         sign: signer,
         post,
@@ -1218,6 +1237,59 @@ test("a signature made for another PR ratifies nothing", () => {
   try {
     const elsewhere = t.sign("owner", t.statement(t.head, "acme/app#8"));
     assert.equal(t.check(t.head, [elsewhere]).code, 1);
+  } finally {
+    t.cleanup();
+  }
+});
+
+// A frame line that names no owner, as CODEOWNERS writes one.
+const OPEN_FILE = "open/rules.yml";
+const OPEN_RULE = "/open/   # any registered signer";
+
+// The registered signer may be the PR's own author: whoever runs ratify.
+test("any registered signer's ratification clears a file whose frame line names no owner, and is named", async () => {
+  const t = repoWithSignableFrame(OPEN_FILE, "/open/", OPEN_RULE);
+  try {
+    assert.equal(t.check(t.head, []).code, 1);
+    const posted = [];
+    const code = await t.review();
+    await t.ratify((statement) => t.sign("other", statement), (body) => posted.push(body), code, t.head, "other");
+    const ci = t.check(t.head, posted);
+    assert.equal(ci.code, 0, ci.out);
+    assert.ok(ci.out.includes("@other"), ci.out);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test("a file whose frame line names no owner is not cleared by an unregistered key or a signature over another statement", () => {
+  const t = repoWithSignableFrame(OPEN_FILE, "/open/", OPEN_RULE);
+  try {
+    const statement = t.statement(t.head);
+    for (const signature of [
+      t.sign("elsewhere", statement),
+      t.sign("stranger", statement),
+      t.sign("other", t.statement(t.head, "acme/app#8")),
+    ]) {
+      const ci = t.check(t.head, [signature]);
+      assert.equal(ci.code, 1, ci.out);
+    }
+  } finally {
+    t.cleanup();
+  }
+});
+
+test("each frame file is cleared by its own rule, and one owner's signature clears both kinds", () => {
+  const t = repoWithSignableFrame(SIGNED_FRAME_FILE, `/${SIGNED_FRAME_FILE}`, `/${SIGNED_FRAME_FILE}  @owner\n${OPEN_RULE}`);
+  try {
+    const head = commitFile(t.git, t.repo, OPEN_FILE, "open: true\n");
+    const statement = t.statement(head);
+    const byOther = t.check(head, [t.sign("other", statement)]);
+    assert.equal(byOther.code, 1, byOther.out);
+    assert.ok(byOther.out.includes(`- ${SIGNED_FRAME_FILE} — frame path`), byOther.out);
+    assert.ok(!byOther.out.includes(`- ${OPEN_FILE} — frame path`), byOther.out);
+    const byOwner = t.check(head, [t.sign("owner", statement)]);
+    assert.equal(byOwner.code, 0, byOwner.out);
   } finally {
     t.cleanup();
   }

@@ -16,6 +16,8 @@ The frame is a marked block in `CODEOWNERS`. Each entry names a path and the per
 # trellis:frame-end
 ```
 
+An entry that names no owner, which `CODEOWNERS` allows, can be ratified by anyone with a key in `.trellis/allowed_signers`, the pull request's author included. That is weaker than a named owner: it proves a registered person read the change, not that the right one did.
+
 A path outside the block still requests its owner's review in the usual way, and nothing blocks a merge on it. A file that needs a human's sign-off goes in the block.
 
 Put in the frame the smallest amount of code that holds an invariant: the lint config that declares a fence, the one file allowed through it, the workflow that runs the checks. `CODEOWNERS` and `.trellis/` are always in it, or an agent could take a file out of the frame or change who may sign.
@@ -57,7 +59,7 @@ The owner signs a statement of the pull request's frame changes: each changed fr
 alex namespaces="trellis-ratify" sk-ecdsa-sha2-nistp256@openssh.com AAAA…
 ```
 
-A signature counts only for the files `CODEOWNERS` gives that person. The check reads this file from the base branch, so a key counts only once the pull request that adds it has merged, ratified by an existing key. The first key arrives with the pull request that adds the framework.
+A signature counts only for the files `CODEOWNERS` gives that person, and for frame files whose entry names no owner. The check reads this file from the base branch, so a key counts only once the pull request that adds it has merged, ratified by an existing key. The first key arrives with the pull request that adds the framework.
 
 The key must be one that signs only after a physical act. The signer supplied here, `scripts/trellis/signers/touch-id.mjs`, uses Touch ID with a key held in a Mac's Secure Enclave.
 
@@ -151,7 +153,7 @@ To confirm it works, open a pull request that changes a frame file. The check fa
 From your repository's root, extract `framework/` from a release of this repository, with `v` set to the release you want:
 
 ```sh
-v=0.3.5; curl -fsSL "https://github.com/grove-hq/trellis/archive/refs/tags/v$v.tar.gz" | tar -xzf - --strip-components=2 "trellis-$v/framework"
+v=0.3.6; curl -fsSL "https://github.com/grove-hq/trellis/archive/refs/tags/v$v.tar.gz" | tar -xzf - --strip-components=2 "trellis-$v/framework"
 ```
 
 This overwrites the copied files. It does not delete a file the release no longer has. The result is a frame change like any other: open it as a pull request, and the owner reads and signs it.
