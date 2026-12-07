@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/grove-hq/trellis/discussions
+    about: Ask how to use Trellis, or float an idea before it's a proposal.

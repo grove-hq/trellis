@@ -1,0 +1,29 @@
+name: Bug report
+description: A check that misfires, or a way to get a change past it.
+labels: [bug]
+body:
+  - type: textarea
+    id: ran
+    attributes:
+      label: What you ran
+      description: The rule or utility, your config, and the code or change it checked. A way to get a change past the check counts as a bug; show the change.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Trellis, ESLint and Node.
+      placeholder: "@grovehq/trellis 0.3.5, eslint 9.x, node 22"

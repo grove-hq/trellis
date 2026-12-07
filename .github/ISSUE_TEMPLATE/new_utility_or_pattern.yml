@@ -1,0 +1,24 @@
+name: New utility or pattern
+description: Propose one before writing it, so we can agree on the shape first.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What it should catch or keep true
+      description: The invariant, and what goes wrong in a codebase without it.
+    validations:
+      required: true
+  - type: textarea
+    id: shape
+    attributes:
+      label: Proposed shape
+      description: How a project would use it, and how it fits the existing utilities or patterns.
+    validations:
+      required: true
+  - type: checkboxes
+    id: sample
+    attributes:
+      label: Sample
+      options:
+        - label: I understand a new pattern also needs a working version in [trellis-sample](https://github.com/grove-hq/trellis-sample).
