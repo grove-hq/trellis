@@ -157,8 +157,9 @@ async function main([pr, flag, code]) {
     console.log(
       [
         "Nothing is signed yet. An agent running this shows the file's code owner everything above",
-        "(the files, the links and the text being signed) and waits for their yes. A yes given",
-        "before they saw this output does not count. Then:",
+        "(the files, the links and the text being signed) and waits for their yes. Where a file's",
+        "CODEOWNERS line names no owner, any registered signer may give it. A yes given before",
+        "they saw this output does not count. Then:",
         "",
         `  node scripts/trellis/ratify.mjs ${pr} --sign ${result}`,
       ].join("\n"),

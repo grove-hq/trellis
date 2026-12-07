@@ -28,7 +28,9 @@ import { isDeepStrictEqual } from "node:util";
 const RATIFY_COMMAND = "node scripts/trellis/ratify.mjs <pr>";
 
 export const MESSAGES = {
-  frame: `Trellis control-plane file: guard definitions change only with human ratification. Why: an agent that can edit the guards can disable them. Sanctioned path: keep this change in its own PR — this file's code owner clears this check by signing the change (${RATIFY_COMMAND}), for as long as the file's change stays as signed; changing it again needs a fresh signature (an allow entry in .trellis/banned-text.json does not clear a frame touch).`,
+  frame: `Trellis control-plane file: guard definitions change only with human ratification. Why: an agent that can edit the guards can disable them. Sanctioned path: keep this change in its own PR — this file's code owner, or any registered signer if its CODEOWNERS line names no owner, clears this check by signing the change (${RATIFY_COMMAND}), for as long as the file's change stays as signed; changing it again needs a fresh signature (an allow entry in .trellis/banned-text.json does not clear a frame touch).`,
+  unsignable: (reason) =>
+    `Trellis frame file that nobody can sign: ${reason}. Why: a change to it needs a person's signature, and CODEOWNERS gives no one who may sign. Sanctioned path: give it a named owner on a line inside the frame block of .github/CODEOWNERS, in a PR of its own that CODEOWNERS' owner signs.`,
   weakening: (why) =>
     `This adds banned text (the file:line and the text are named at the start of this line). Why: ${sentence(why)} Sanctioned path: remove it and fix what it was covering for; if it is genuinely warranted, add an allow entry for it under that ban in .trellis/banned-text.json in the same commit, which that file's code owner signs.`,
   pin: (why) =>
@@ -47,27 +49,64 @@ const FRAME_END = "# trellis:frame-end";
 // The frame is the CODEOWNERS patterns between the two markers. Anything but
 // one begin followed by one end makes every owned path frame, so losing a
 // marker cannot unframe a guard.
-function frameEntries(codeownersText) {
-  const lines = codeownersText.split("\n").map((line) => line.trim());
-  const at = (marker) => lines.flatMap((line, i) => (line === marker ? [i] : []));
-  const begins = at(FRAME_BEGIN);
-  const ends = at(FRAME_END);
-  const wellFormed = begins.length === 1 && ends.length === 1 && begins[0] < ends[0];
-  return (wellFormed ? lines.slice(begins[0] + 1, ends[0]) : lines)
-    .filter((line) => line && !line.startsWith("#"))
-    .map((line) => line.split(/\s+/));
-}
-
 export function parseFrame(codeownersText) {
-  return frameEntries(codeownersText).map(([pattern]) => pattern);
+  return parseCodeowners(codeownersText)
+    .filter((rule) => rule.frame)
+    .map((rule) => rule.pattern);
 }
 
-// Frame patterns that name no owner. They stay frame, so a touch still fails,
-// but GitHub requests no review for them and nobody can ratify the change.
-export function unownedFrameEntries(codeownersText) {
-  return frameEntries(codeownersText)
-    .filter(([, owner]) => !owner?.includes("@"))
-    .map(([pattern]) => pattern);
+// An owner is @login, @org/team or an email, as on GitHub; any other token makes the line invalid.
+const OWNER = /^(?:@[a-z0-9][a-z0-9_-]*(?:\/[\w.-]+)?|[^@\s]+@[^@\s]+)$/i;
+
+// CODEOWNERS rules in file order; GitHub applies the last one that matches.
+// Owners are lower-cased without the `@`; a team or an email never equals a
+// login, so its files can't be ratified here (fail closed). A `#` after
+// whitespace starts an inline comment, as in GitHub's docs. `block` marks a
+// rule inside well-formed frame markers; `frame`, a rule the frame takes.
+export function parseCodeowners(text) {
+  const lines = text.split("\n").map((line) => line.trim());
+  const at = (marker) => lines.flatMap((line, i) => (line === marker ? [i] : []));
+  const [begin, ...extraBegins] = at(FRAME_BEGIN);
+  const [end, ...extraEnds] = at(FRAME_END);
+  const wellFormed = begin < end && extraBegins.length === 0 && extraEnds.length === 0;
+  return lines.flatMap((line, i) => {
+    if (!line || line.startsWith("#")) return [];
+    const [pattern, ...tokens] = line.replace(/\s+#.*$/, "").split(/\s+/);
+    const block = wellFormed && i > begin && i < end;
+    return [
+      {
+        pattern,
+        owners: tokens.map((o) => o.replace(/^@/, "").toLowerCase()),
+        valid: tokens.every((token) => OWNER.test(token)),
+        block,
+        frame: block || !wellFormed,
+      },
+    ];
+  });
+}
+
+// The files that decide who can sign, or are the check itself: they always need a named owner.
+const ROOTS = [".github/CODEOWNERS", ".github/workflows/", ".trellis/", "scripts/trellis/"];
+
+function isRoot(file) {
+  return ROOTS.some((root) => (root.endsWith("/") ? file.startsWith(root) : file === root));
+}
+
+function decidingRule(file, rules) {
+  return rules.findLast((rule) => matchesManifest(file, [rule.pattern]));
+}
+
+// Who may ratify a frame file: { owners }, { anyone } for any registered
+// signer, or { nobody } with the reason no one can.
+export function whoSigns(file, rules) {
+  const rule = decidingRule(file, rules);
+  if (!rule) return { nobody: "no line in CODEOWNERS matches it" };
+  const line = `\`${rule.pattern}\``;
+  if (!rule.valid) return { nobody: `its CODEOWNERS line ${line} has an owner that is not @login, @org/team or an email` };
+  if (rule.owners.length) return { owners: rule.owners };
+  if (!rule.block) return { nobody: `the last CODEOWNERS line matching it, ${line}, names no owner and is not inside the frame block` };
+  if (isRoot(file)) return { nobody: `it decides who can sign or is the check itself, so its CODEOWNERS line ${line} must name an owner` };
+  return { anyone: true };
 }
 
 // Repo-relative path of the bans. No file, no bans.
@@ -235,17 +274,15 @@ export function analyzeDiff(diffText, manifestGlobs, bans = []) {
     const displayPath = f.newPath ?? f.oldPath;
     if (!displayPath) continue;
 
-    // Frame touch. Old path checked too: deleting or renaming-away a guard
-    // file is the strongest form of weakening.
-    const framePath = [f.newPath, f.oldPath]
-      .filter(Boolean)
-      .find((p) => matchesManifest(p, manifestGlobs));
-    if (framePath) {
-      hits.push({ file: framePath, line: null, kind: "frame", token: "frame path", message: MESSAGES.frame });
-      // A frame file quotes the bans in its own comments and tests, and every
-      // edit to it needs its owner's signature, so its lines are not scanned.
-      continue;
+    // Frame touch, on each path: a rename removes the old one, which its own
+    // owner signs for, as `rawChanges` and the statement have it.
+    const framePaths = [...new Set([f.oldPath, f.newPath])].filter((p) => p && matchesManifest(p, manifestGlobs));
+    for (const file of framePaths) {
+      hits.push({ file, line: null, kind: "frame", token: "frame path", message: MESSAGES.frame });
     }
+    // A frame file quotes the bans in its own comments and tests, and every
+    // edit to it needs its owner's signature, so its lines are not scanned.
+    if (framePaths.includes(displayPath)) continue;
 
     // Banned text, on added lines only: existing code never blocks a PR.
     for (const { line, text } of f.added) {
@@ -322,14 +359,16 @@ export function buildReport(hits, ratified = [], unsigned = []) {
   const ratifiedLines = ratified.length
     ? [
         "",
-        "Frame changes ratified by a code owner:",
-        ...ratified.map((r) => `- ${r.file} — signed by @${r.login}`),
+        "Frame changes ratified by signature:",
+        ...ratified.map(
+          (r) => `- ${r.file} — signed by @${r.login}${r.anySigner ? ", as any registered signer: its CODEOWNERS line names no owner" : ""}`,
+        ),
       ]
     : [];
   const unsignedLines = unsigned.length
     ? [
         "",
-        `Frame changes — these commit and push, but the PR stays red until each file's owner signs it (${RATIFY_COMMAND}):`,
+        `Frame changes — these commit and push, but the PR stays red until each file's owner signs it, or any registered signer for a file whose CODEOWNERS line names no owner (${RATIFY_COMMAND}):`,
         ...unsigned.map((h) => `- ${h.file}`),
       ]
     : [];
@@ -345,28 +384,6 @@ export function buildReport(hits, ratified = [], unsigned = []) {
     (h) => `- ${h.file}${h.line == null ? "" : `:${h.line}`} — ${h.token} — ${h.message}`,
   );
   return [`Trellis tripwire: ${hits.length} hit(s).`, "", ...lines, ...unsignedLines, ...ratifiedLines].join("\n");
-}
-
-// CODEOWNERS rules in file order; GitHub applies the last one that matches.
-// Owners are lower-cased logins without the `@`; a team never equals a login,
-// so a team-owned file can't be ratified here (fail closed).
-export function parseCodeowners(text) {
-  return text
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line && !line.startsWith("#"))
-    .map((line) => {
-      const [pattern, ...owners] = line.split(/\s+/);
-      return { pattern, owners: owners.map((o) => o.replace(/^@/, "").toLowerCase()) };
-    });
-}
-
-function ownersOf(filePath, codeowners) {
-  let owners = [];
-  for (const rule of codeowners) {
-    if (matchesManifest(filePath, [rule.pattern])) owners = rule.owners;
-  }
-  return owners;
 }
 
 export const RATIFY_NAMESPACE = "trellis-ratify";
@@ -392,7 +409,7 @@ const ALLOWED_SIGNERS_URL = new URL("../../.trellis/allowed_signers", import.met
 
 // Whether `signature` is `login`'s over `statement`, by a key in allowed_signers.
 export function signedBy(login, statement, signature) {
-  if (!/^[a-z0-9-]+$/.test(login)) return false;
+  if (!/^[a-z0-9_-]+$/.test(login)) return false;
   const dir = mkdtempSync(join(tmpdir(), "trellis-signature-"));
   try {
     const file = join(dir, "signature");
@@ -410,8 +427,30 @@ export function signedBy(login, statement, signature) {
   }
 }
 
-// Clears a frame hit when a code owner of that file is in `signers`: the owners
-// who signed this PR's statement. Other hits are untouched.
+// The registered login whose key made `signature` over `statement`, or null.
+// find-principals only names candidates; signedBy checks each one's login and
+// verifies the signature, the namespace and that the key is registered to it.
+export function registeredSigner(statement, signature) {
+  const dir = mkdtempSync(join(tmpdir(), "trellis-signature-"));
+  try {
+    const file = join(dir, "signature");
+    writeFileSync(file, `${signature}\n`);
+    const found = execFileSync(
+      "ssh-keygen",
+      ["-Y", "find-principals", "-f", fileURLToPath(ALLOWED_SIGNERS_URL), "-s", file],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+    );
+    return found.split(/[\s,]+/).find((login) => signedBy(login, statement, signature)) ?? null;
+  } catch {
+    return null;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// Clears a frame hit when someone `whoSigns` names is in `signers`, the
+// registered logins who signed this PR's statement. A hit nobody can clear
+// carries the reason. Other hits are untouched.
 export function ratifyFrameHits(hits, headChanges, codeowners, signers = []) {
   const remaining = [];
   const ratified = [];
@@ -420,11 +459,12 @@ export function ratifyFrameHits(hits, headChanges, codeowners, signers = []) {
       remaining.push(hit);
       continue;
     }
-    const owners = ownersOf(hit.file, codeowners);
+    const who = whoSigns(hit.file, codeowners);
     // Without head's change to the file there is nothing a ratification covers.
     const change = headChanges.get(hit.file);
-    const signer = change && owners.find((owner) => signers.includes(owner));
-    if (signer) ratified.push({ file: hit.file, login: signer });
+    const signer = change && (who.anyone ? signers[0] : who.owners?.find((owner) => signers.includes(owner)));
+    if (signer) ratified.push({ file: hit.file, login: signer, anySigner: Boolean(who.anyone) });
+    else if (who.nobody) remaining.push({ ...hit, unsignable: who.nobody, message: MESSAGES.unsignable(who.nobody) });
     else remaining.push(hit);
   }
   return { hits: remaining, ratified };
@@ -442,7 +482,8 @@ function escapeProperty(s) {
 
 // A frame annotation outlives the signature on an earlier run that is never
 // re-run, so it is a notice whose text stays true once the owner has signed.
-const FRAME_ANNOTATION = "Trellis frame file: merging a change to it needs its code owner's signature.";
+const FRAME_ANNOTATION =
+  "Trellis frame file: merging a change to it needs its code owner's signature, or any registered signer's if its CODEOWNERS line names no owner.";
 
 // Render each hit as a GitHub workflow command. Printed to a step's
 // live stdout, Actions attaches it as an inline annotation on the file (and
@@ -457,7 +498,7 @@ export function buildAnnotations(hits) {
       `line=${h.line ?? 1}`,
       `title=${escapeProperty(`Trellis: ${h.token}`)}`,
     ].join(",");
-    if (h.kind === "frame") return `::notice ${props}::${escapeData(FRAME_ANNOTATION)}`;
+    if (h.kind === "frame" && !h.unsignable) return `::notice ${props}::${escapeData(FRAME_ANNOTATION)}`;
     return `::error ${props}::${escapeData(h.message)}`;
   });
 }
@@ -466,8 +507,10 @@ function git(args) {
   return execFileSync("git", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 }
 
+// A rename is a removal and an addition, as in `rawChanges`, so the file is
+// checked at its new path whatever git's rename detection is set to.
 function repoDiff(args) {
-  return git(["diff", "--unified=0", ...args]);
+  return git(["diff", "--unified=0", "--no-renames", ...args]);
 }
 
 // Each changed path's `oldMode newMode oldBlob newBlob status` for a range.
@@ -484,18 +527,32 @@ function rawChanges(range) {
 
 const CODEOWNERS_URL = new URL("../../.github/CODEOWNERS", import.meta.url);
 
-// The frame from this checkout's CODEOWNERS, which in CI is the trusted base
+// The rules in this checkout's CODEOWNERS, which in CI is the trusted base
 // branch. `ref` reads another commit's instead: `ratify` runs in whatever
-// branch is checked out and needs the frame the check will use.
-export function loadFrame(ref) {
-  const text = ref
-    ? git(["show", `${ref}:.github/CODEOWNERS`])
-    : readFileSync(CODEOWNERS_URL, "utf8");
-  const unowned = unownedFrameEntries(text);
-  if (unowned.length > 0) {
-    throw new Error(`CODEOWNERS frame entries with no owner, so nobody can ratify them: ${unowned.join(", ")}`);
+// branch is checked out and needs the frame the check will use. Throws, naming
+// the lines, for a frame line with an owner GitHub does not accept, and for a
+// root file there whose deciding line is in the frame block and names no owner.
+function loadCodeowners(ref) {
+  const text = ref ? git(["show", `${ref}:.github/CODEOWNERS`]) : readFileSync(CODEOWNERS_URL, "utf8");
+  const rules = parseCodeowners(text);
+  const invalid = rules.filter((rule) => rule.frame && !rule.valid).map((rule) => rule.pattern);
+  if (invalid.length > 0) {
+    throw new Error(`CODEOWNERS frame lines with an owner that is not @login, @org/team or an email: ${invalid.join(", ")}`);
   }
-  return parseFrame(text);
+  const frame = parseFrame(text);
+  const files = git(ref ? ["ls-tree", "-r", "--name-only", "-z", ref] : ["ls-files", "-z", "--full-name", "--", ":/"]);
+  const unowned = new Set(
+    files
+      .split("\0")
+      .filter((file) => file && isRoot(file) && matchesManifest(file, frame))
+      .map((file) => decidingRule(file, rules))
+      .filter((rule) => rule.block && rule.owners.length === 0)
+      .map((rule) => rule.pattern),
+  );
+  if (unowned.size > 0) {
+    throw new Error(`CODEOWNERS frame lines that give Trellis's own files no owner, which they always need: ${[...unowned].join(", ")}`);
+  }
+  return rules;
 }
 
 // What merging `head` into `base` would leave, as a tree: git's own merge,
@@ -593,14 +650,6 @@ function loadSignatures() {
   }
 }
 
-function loadCodeowners() {
-  try {
-    return parseCodeowners(readFileSync(CODEOWNERS_URL, "utf8"));
-  } catch {
-    return [];
-  }
-}
-
 function usage(message) {
   if (message) console.error(`tripwire: ${message}`);
   console.error(
@@ -686,8 +735,9 @@ function main(argv) {
 
   // The statement is the frame changes alone, so it needs neither bans nor pins.
   const state = statementOnly ? null : headState(source);
-  const found = analyzeDiff(diffText, loadFrame(frameRef), state ? loadBans(state) : []);
-  const codeowners = target ? loadCodeowners() : [];
+  const codeowners = loadCodeowners(frameRef);
+  const frame = codeowners.filter((rule) => rule.frame).map((rule) => rule.pattern);
+  const found = analyzeDiff(diffText, frame, state ? loadBans(state) : []);
   const frameFiles = found.filter((h) => h.kind === "frame").map((h) => h.file);
   const statement =
     target && frameFiles.length ? buildStatement(target, headChanges, frameFiles) : "";
@@ -697,10 +747,16 @@ function main(argv) {
   }
   found.push(...jsonPinHits(loadJsonPins(state), state.files, state.read));
   const signatures = statement ? loadSignatures() : [];
-  const signers = [...new Set(frameFiles.flatMap((f) => ownersOf(f, codeowners)))].filter(
-    (owner) => signatures.some((signature) => signedBy(owner, statement, signature)),
-  );
-  const { hits, ratified } = ratifyFrameHits(found, headChanges, codeowners, signers);
+  const who = frameFiles.map((f) => whoSigns(f, codeowners));
+  const signers = new Set([
+    ...[...new Set(who.flatMap((w) => w.owners ?? []))].filter((owner) =>
+      signatures.some((signature) => signedBy(owner, statement, signature)),
+    ),
+    ...(who.some((w) => w.anyone)
+      ? signatures.flatMap((signature) => registeredSigner(statement, signature) ?? [])
+      : []),
+  ]);
+  const { hits, ratified } = ratifyFrameHits(found, headChanges, codeowners, [...signers]);
   if (annotate) {
     // A title or body edit leaves the diff as it was, so the frame notice an
     // earlier run attached still stands. Ban and pin errors are attached again:

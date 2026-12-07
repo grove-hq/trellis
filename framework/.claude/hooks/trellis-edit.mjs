@@ -18,16 +18,26 @@ function repoOf(file) {
   }
 }
 
-// GitHub applies the last CODEOWNERS rule that matches.
-async function ownersOf(top, tripwire, rel) {
+// Who may sign, by this checkout's CODEOWNERS; null when it cannot be read.
+async function signersOf(top, tripwire, rel) {
   try {
-    const { parseCodeowners, matchesManifest } = await import(pathToFileURL(tripwire).href);
-    const rules = parseCodeowners(readFileSync(join(top, ".github/CODEOWNERS"), "utf8"));
-    const owners = rules.findLast((rule) => matchesManifest(rel, [rule.pattern]))?.owners ?? [];
-    return owners.length ? owners.map((owner) => `@${owner}`).join(", ") : "its code owner";
+    const { parseCodeowners, whoSigns } = await import(pathToFileURL(tripwire).href);
+    return whoSigns(rel, parseCodeowners(readFileSync(join(top, ".github/CODEOWNERS"), "utf8")));
   } catch {
-    return "its code owner";
+    return null;
   }
+}
+
+// The check reads the base branch's CODEOWNERS, so only a named owner is said without a hedge.
+function whoSignsSentence(rel, who) {
+  if (who?.anyone) {
+    return `${rel} is a frame file whose line in this checkout's CODEOWNERS names no owner, so if the base branch's says the same, any registered signer can sign it. Your edit is saved, and the PR will stay red until it is signed.`;
+  }
+  if (who?.nobody) {
+    return `${rel} is a frame file that nobody can sign by this checkout's CODEOWNERS: ${who.nobody}. Your edit is saved, and the PR will stay red until CODEOWNERS on the base branch names an owner for it who signs it.`;
+  }
+  const owners = who?.owners.map((owner) => `@${owner}`).join(", ") ?? "its code owner";
+  return `${rel} is a frame file owned by ${owners}. Your edit is saved, and the PR will stay red until they sign it.`;
 }
 
 async function main() {
@@ -55,8 +65,8 @@ async function main() {
   // Exit 0 with the file listed is a frame change: said once per file.
   const isFrame = run.stdout.split("\n").includes(`- ${rel}`);
   if (!isFrame || !firstNotice(input.session_id, file)) return;
-  const owners = await ownersOf(top, tripwire, rel);
-  const notice = `${rel} is a frame file owned by ${owners}. Your edit is saved, and the PR will stay red until they sign it. If you edited it to get a check to pass, undo it and fix the code instead. If the change is the task, carry on and say why in the PR description.`;
+  const who = await signersOf(top, tripwire, rel);
+  const notice = `${whoSignsSentence(rel, who)} If you edited it to get a check to pass, undo it and fix the code instead. If the change is the task, carry on and say why in the PR description.`;
   console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: notice } }));
 }
 
