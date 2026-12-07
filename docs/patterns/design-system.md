@@ -4,7 +4,7 @@ One design system styles the app, and code stays within its tokens.
 
 ## The architectural pattern
 
-Define the design system in one place: a token file that holds every color, radius and scale the UI may use, and a short list of named exceptions. Design owns both. Code styles the page only through the tokens, so a change to the look is a change to that file.
+Define the design system in one place: a token file that holds the colors and radii the UI may use, on top of the framework's spacing and type scales, and a short list of named exceptions. Design owns both. Code styles the page only through the tokens, so a change to the look is a change to that file.
 
 That gives two guarantees, held by different things:
 
