@@ -583,13 +583,27 @@ test("a CODEOWNERS line's owners end where an inline comment starts", () => {
   assert.deepEqual(rules.map((rule) => rule.owners), [[], ["js-owner"]]);
 });
 
-test("the last matching rule decides whether any registered signer may sign a frame file", () => {
-  const files = ["guards/open/a.yml", "guards/b.yml", "open/c.yml", "open/locked.yml"];
-  const hits = files.map((file) => ({ file, line: null, kind: "frame", token: "frame path", message: "" }));
-  const codeowners = parseCodeowners("/guards/ @owner\n/guards/open/\n/open/\n/open/locked.yml @owner\n");
-  const changes = new Map(files.map((file) => [file, "change"]));
-  const { ratified } = ratifyFrameHits(hits, changes, codeowners, ["other"]);
-  assert.deepEqual(ratified.map((r) => r.file), ["guards/open/a.yml", "open/c.yml"]);
+// Any registered signer may sign only where the last matching line names no
+// owner, sits inside a well-formed frame block, and the file is not a root.
+// Every other file stays red, and says why when nobody can sign it.
+test("a frame file takes any registered signer only where its deciding frame-block line names no owner", () => {
+  const frame = (...lines) => ["# trellis:frame-begin", ...lines, "# trellis:frame-end"].join("\n");
+  const cases = [
+    { codeowners: frame("/guards/ @owner", "/guards/open/"), file: "guards/open/a.yml", anyone: true },
+    { codeowners: frame("/guards/ @owner", "/guards/open/"), file: "guards/b.yml", anyone: false },
+    { codeowners: frame("/open/", "/open/locked.yml @owner"), file: "open/locked.yml", anyone: false },
+    { codeowners: frame("/team/ @acme/guards"), file: "team/a.yml", anyone: false },
+    { codeowners: `${frame("/guards/ @owner")}\n/guards/`, file: "guards/a.yml", anyone: false, nobody: true },
+    { codeowners: `${frame("/guards/ @owner")}\n/guards/ alice`, file: "guards/a.yml", anyone: false, nobody: true },
+    { codeowners: "# trellis:frame-begin\n/open/\n", file: "open/a.yml", anyone: false, nobody: true },
+    { codeowners: frame("/.trellis/ @owner", "/.trellis/notes.md"), file: ".trellis/notes.md", anyone: false, nobody: true },
+  ];
+  for (const { codeowners, file, anyone, nobody = false } of cases) {
+    const hit = { file, line: null, kind: "frame", token: "frame path", message: MESSAGES.frame };
+    const { hits, ratified } = ratifyFrameHits([hit], new Map([[file, "change"]]), parseCodeowners(codeowners), ["other"]);
+    assert.equal(ratified.length === 1, anyone, `${file} in ${JSON.stringify(codeowners)}`);
+    assert.equal(Boolean(hits[0]?.unsignable), nobody, `${file} in ${JSON.stringify(codeowners)}`);
+  }
 });
 
 // Integration: each mode drives the CLI through git in a throwaway repo, so the
@@ -1274,6 +1288,99 @@ test("a file whose frame line names no owner is not cleared by an unregistered k
       const ci = t.check(t.head, [signature]);
       assert.equal(ci.code, 1, ci.out);
     }
+  } finally {
+    t.cleanup();
+  }
+});
+
+// The files that decide who signs, or run the check, never take any signer.
+test("a root file whose frame line names no owner fails the check by name", () => {
+  for (const line of ["/.trellis/", "/.github/CODEOWNERS"]) {
+    const { repo } = makeRepo(`# trellis:frame-begin\n/.github/CODEOWNERS @owner\n/.trellis/ @owner\n${line}\n# trellis:frame-end\n`);
+    try {
+      const { code, out } = runTripwire(repo, ["--staged"]);
+      assert.notEqual(code, 0, out);
+      assert.ok(out.includes(line), out);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  }
+});
+
+// GitHub treats `/guards/ alice` as invalid: it must not read as login `alice`, nor as no owner.
+test("a frame line with an owner that is not @login, @org/team or an email fails the check by name", () => {
+  const { repo } = makeRepo("# trellis:frame-begin\n/guards/ alice\n# trellis:frame-end\n");
+  try {
+    const { code, out } = runTripwire(repo, ["--staged"]);
+    assert.notEqual(code, 0, out);
+    assert.ok(out.includes("/guards/"), out);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+// ratify asks for the statement from whatever is checked out, which may have no CODEOWNERS.
+test("the statement needs no CODEOWNERS in the working tree", () => {
+  const t = repoWithSignableFrame();
+  try {
+    rmSync(join(t.repo, ".github/CODEOWNERS"));
+    const { code, out } = runTripwire(t.repo, ["--ci", "--statement", "--frame", t.base, t.base, t.head], {
+      TRELLIS_RATIFY_TARGET: TARGET,
+    });
+    assert.equal(code, 0, out);
+    assert.ok(out.includes(`\t${SIGNED_FRAME_FILE}`), out);
+  } finally {
+    t.cleanup();
+  }
+});
+
+// A branch off main that renames `guard.yml` to `to`, as git reports a pure rename.
+function renamed(t, to) {
+  t.git(["checkout", "-q", "-b", "move", "main"]);
+  mkdirSync(dirname(join(t.repo, to)), { recursive: true });
+  t.git(["mv", SIGNED_FRAME_FILE, to]);
+  t.git(["commit", "-q", "-m", "move", "--no-verify"]);
+  return t.git(["rev-parse", "HEAD"]).trim();
+}
+
+test("renaming a frame file needs the old path's owner, and the statement names both paths", () => {
+  const t = repoWithSignableFrame(SIGNED_FRAME_FILE, `/${SIGNED_FRAME_FILE}`, `/${SIGNED_FRAME_FILE}  @owner\n${OPEN_RULE}`);
+  try {
+    const head = renamed(t, OPEN_FILE);
+    const statement = t.statement(head);
+    assert.ok(statement.includes(`\t${SIGNED_FRAME_FILE}\n`) && statement.includes(`\t${OPEN_FILE}\n`), statement);
+    const byOther = t.check(head, [t.sign("other", statement)]);
+    assert.equal(byOther.code, 1, byOther.out);
+    const byOwner = t.check(head, [t.sign("owner", statement)]);
+    assert.equal(byOwner.code, 0, byOwner.out);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test("renaming a frame file to another owner's path needs both owners", () => {
+  const t = repoWithSignableFrame(SIGNED_FRAME_FILE, `/${SIGNED_FRAME_FILE}`, `/${SIGNED_FRAME_FILE}  @owner\n/theirs/  @other`);
+  try {
+    const head = renamed(t, "theirs/guard.yml");
+    const statement = t.statement(head);
+    const [byOwner, byOther] = ["owner", "other"].map((key) => t.sign(key, statement));
+    assert.equal(t.check(head, [byOwner]).code, 1);
+    assert.equal(t.check(head, [byOther]).code, 1);
+    const both = t.check(head, [byOwner, byOther]);
+    assert.equal(both.code, 0, both.out);
+  } finally {
+    t.cleanup();
+  }
+});
+
+// A copy leaves the source as it was, so only the new file is a change.
+test("copying an owned frame file into an ownerless frame directory needs only any registered signer", () => {
+  const t = repoWithSignableFrame(SIGNED_FRAME_FILE, `/${SIGNED_FRAME_FILE}`, `/${SIGNED_FRAME_FILE}  @owner\n${OPEN_RULE}`);
+  try {
+    t.git(["checkout", "-q", "-b", "copy", "main"]);
+    const head = commitFile(t.git, t.repo, OPEN_FILE, readFileSync(join(t.repo, SIGNED_FRAME_FILE), "utf8"));
+    const ci = t.check(head, [t.sign("other", t.statement(head))]);
+    assert.equal(ci.code, 0, ci.out);
   } finally {
     t.cleanup();
   }

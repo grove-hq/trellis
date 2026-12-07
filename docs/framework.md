@@ -16,7 +16,13 @@ The frame is a marked block in `CODEOWNERS`. Each entry names a path and the per
 # trellis:frame-end
 ```
 
-An entry that names no owner, which `CODEOWNERS` allows, can be ratified by anyone with a key in `.trellis/allowed_signers`, the pull request's author included. That is weaker than a named owner: it proves a registered person read the change, not that the right one did.
+An entry that names no owner, which `CODEOWNERS` allows, can be ratified by anyone with a key in `.trellis/allowed_signers`, the pull request's author included. That is weaker than a named owner: it proves a registered person read the change, not that the right one did. It has three limits:
+
+- The line that decides a file's owner, the last one matching it, must be inside the block. An ownerless line after the block leaves the file with nobody who can sign.
+- `.github/CODEOWNERS`, `.github/workflows/`, `.trellis/` and `scripts/trellis/` always need a named owner. They decide who can sign, or are the check itself, and the check fails while one of them has none.
+- Renaming a frame file needs the old path's owner as well as the new one's.
+
+An owner is `@login`, `@org/team` or an email, as on GitHub. A frame line with any other owner fails the check. A team or an email cannot sign, so a file owned only by one stays red.
 
 A path outside the block still requests its owner's review in the usual way, and nothing blocks a merge on it. A file that needs a human's sign-off goes in the block.
 
