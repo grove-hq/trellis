@@ -20,20 +20,27 @@ An agent reaches for `bg-red-500` or a one-off pixel value because it makes the 
 
 ## Enforcing it
 
-The first guarantee uses the technique from [tenant isolation](tenant-isolation.md): **one door, and no way to build another**. The second uses the one from [authentication](authentication.md): **refuse by default, with one list of exceptions**.
+The two guarantees are enforced separately, by different means.
 
-1. Put the token file and its exceptions in the frame, owned by design. This is what makes "follow the design system" mean something: its definition cannot change without its owner's signature.
-2. Make the token file the only stylesheet. Lint fails on any other, whether a file, an import or a `<link>`, and on a `<style>` element, an inline style, and markup written as a string. Put the build config in the frame, since a PostCSS, Next or Babel plugin can emit CSS. Replace the framework's built-in pages that carry their own colors, such as its 404 page. These rules are your own. They are about what goes into the build, so they are few and rarely change.
-3. Check that code follows the tokens with a maintained linter, not rules of your own. For a Tailwind v4 and shadcn/ui app that is [`@shadcn/lint`](https://github.com/shadcn-ui/lint): it fails on a raw color or an arbitrary value in a class, and on a class Tailwind cannot generate. When it misses a case, report the gap upstream instead of patching around it locally.
-4. Name each exception with its class and the reason it is allowed. Fail lint on an entry with no reason and on one no code uses.
+### Only the design system styles the app
 
-Some traps:
+Close each route by which styling reaches the page, until the token file is the only one left. These rules are your own. They are about what goes into the build, not about how a class is written, so they are few and rarely change.
 
-- Switch Tailwind v4's default palette off with `--color-*: initial` in the theme, or palette classes such as `bg-red-500` still generate CSS.
-- The linter finds the theme through `components.json`, so that file goes in the frame too.
-- An inline config comment, `/* eslint rule: "off" */`, switches any rule off. Set `linterOptions.noInlineConfig`.
-- Frame each config file by every name its tool reads (`eslint.config.*`, `postcss.config.*`), not by one filename, so a sibling file cannot take over.
-- The official shadcn components hold a few arbitrary values. They are what the exceptions list is for, so the components stay as generated.
+- **One stylesheet.** Lint fails on any stylesheet other than the token file, and on an import of one from code or from a package.
+- **No styling in markup.** Lint fails on a `<style>` element, an inline style, a `<link>` to a stylesheet, and markup written as a string.
+- **No default palette.** A framework's built-in colors are a second design system that is already installed. In Tailwind v4, switch them off with `--color-*: initial` in the theme, or `bg-red-500` still generates CSS. Fail lint on an import that brings them back.
+- **No framework pages.** Replace the built-in pages that carry their own colors, such as a 404 page.
+- **Build config in the frame.** A PostCSS, Next or Babel plugin can emit CSS without touching a stylesheet. Frame each config by every name its tool reads (`postcss.config.*`, not `postcss.config.mjs`), so a sibling file cannot take over.
+- **Rules that cannot be switched off.** Put the lint config in the frame, at any depth (`eslint.config.*`). Set `linterOptions.noInlineConfig`, since an inline `/* eslint rule: "off" */` comment switches any rule off, and ban `eslint-disable` as text.
+
+### The design system is followed
+
+With one design system left, make its definition something only its owner can change, and check that code uses it.
+
+- **Design owns the definition.** Put the token file in the frame, owned by design. A new token or a changed value is a signed change, so "follow the design system" cannot be met by editing the design system.
+- **A maintained linter checks the code.** Use the linter built for your stack, not rules of your own. For Tailwind v4 and shadcn/ui that is [`@shadcn/lint`](https://github.com/shadcn-ui/lint): it fails on a raw color or an arbitrary value in a class, and on a class Tailwind cannot generate. It finds the tokens through `components.json`, so frame that file too, or it can be pointed at another theme.
+- **Gaps go upstream.** When the linter misses a case, report it to the linter. A local patch is a rule you now maintain.
+- **Exceptions are named and signed.** Keep them in one list in the frame, each with its class and the reason it is allowed. Fail lint on an entry with no reason and on one no code uses, so the list cannot grow quietly or go stale. The official shadcn components hold a few arbitrary values; they go on this list, and the components stay as generated.
 
 The frame here is the token file, its exceptions, `components.json`, the lint config and the build config. Every component and page sits outside it.
 
