@@ -325,12 +325,8 @@ test("a weakening token in a frame file yields the class-1 hit only, not a class
   assert.equal(hits[0].message, MESSAGES.frame);
 });
 
-// Renaming a frame file to a non-frame path: class-1 fires via the OLD path, so
-// the class-2 token scan must stay excluded too (the token-scan exclusion keys
-// off the same frame predicate the class-1 check uses — either path matching —
-// not just the new display path). Otherwise the rename produces a redundant
-// class-2 hit on top of the class-1 one.
-test("renaming a frame file to a non-frame path yields the class-1 hit only, not a class-2 token hit", () => {
+// Outside the frame the file is ordinary code, so its added lines are scanned.
+test("renaming a frame file to a non-frame path yields the frame hit for the old path and ban hits at the new one", () => {
   const hits = analyzeDiff(
     fileDiff({
       oldPath: "scripts/trellis/tripwire.mjs",
@@ -340,10 +336,14 @@ test("renaming a frame file to a non-frame path yields the class-1 hit only, not
     MANIFEST,
     BANS,
   );
-  assert.equal(hits.length, 1, "expected only the frame-touch hit, no redundant token hit");
-  assert.equal(hits[0].token, "frame path");
-  assert.equal(hits[0].message, MESSAGES.frame);
-  assert.equal(hits[0].file, "scripts/trellis/tripwire.mjs", "frame hit should report the old frame path");
+  assert.deepEqual(
+    hits.map((h) => [h.file, h.token]),
+    [
+      ["scripts/trellis/tripwire.mjs", "frame path"],
+      ["scripts/tripwire-moved.mjs", "as any"],
+      ["scripts/tripwire-moved.mjs", "--no-verify"],
+    ],
+  );
 });
 
 test("an allow entry for a directory covers the files under it, for its ban only", () => {
@@ -1316,6 +1316,50 @@ test("a frame line with an owner that is not @login, @org/team or an email fails
     assert.ok(out.includes("/guards/"), out);
   } finally {
     rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+// An Enterprise Managed User's login is `handle_shortcode`.
+test("an owner whose login has an underscore owns a frame line and signs", () => {
+  const t = repoWithSignableFrame(SIGNED_FRAME_FILE, `/${SIGNED_FRAME_FILE}`, `/${SIGNED_FRAME_FILE}  @owner_acme`);
+  try {
+    const signers = join(t.repo, ".trellis/allowed_signers");
+    writeFileSync(signers, readFileSync(signers, "utf8").replace(/^owner /m, "owner_acme "));
+    const ci = t.check(t.head, [t.sign("owner", t.statement(t.head))]);
+    assert.equal(ci.code, 0, ci.out);
+  } finally {
+    t.cleanup();
+  }
+});
+
+// CODEOWNERS un-owns files with an ownerless line; only the files it decides become unsignable.
+test("an ownerless line outside the frame block that decides a root file fails no other change", () => {
+  const { repo } = makeRepo(
+    "# trellis:frame-begin\n/.github/CODEOWNERS @owner\n/.trellis/ @owner\n# trellis:frame-end\n*.json\n",
+  );
+  try {
+    const { code, out } = runTripwire(repo, ["--staged"]);
+    assert.equal(code, 0, out);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test("a frame file renamed out of the frame is scanned for banned text at its new path", () => {
+  const t = repoWithSignableFrame(OPEN_FILE, "/open/", OPEN_RULE);
+  try {
+    t.git(["checkout", "-q", "main"]);
+    const base = commitFile(t.git, t.repo, OPEN_FILE, "rule: true\n".repeat(20));
+    t.git(["checkout", "-q", "-b", "move"]);
+    mkdirSync(join(t.repo, "src"));
+    t.git(["mv", OPEN_FILE, "src/rules.ts"]);
+    const head = commitFile(t.git, t.repo, "src/rules.ts", `${"rule: true\n".repeat(20)}${WEAKENING_LINE}\n`);
+    const { out: statement } = runTripwire(t.repo, ["--ci", "--statement", base, head], { TRELLIS_RATIFY_TARGET: TARGET });
+    const ci = t.check(head, [t.sign("other", statement)], base);
+    assert.equal(ci.code, 1, ci.out);
+    assert.match(ci.out, /src\/rules\.ts.*as any/);
+  } finally {
+    t.cleanup();
   }
 });
 

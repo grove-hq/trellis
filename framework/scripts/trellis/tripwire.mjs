@@ -56,7 +56,7 @@ export function parseFrame(codeownersText) {
 }
 
 // An owner is @login, @org/team or an email, as on GitHub; any other token makes the line invalid.
-const OWNER = /^(?:@[a-z0-9][a-z0-9-]*(?:\/[\w.-]+)?|[^@\s]+@[^@\s]+)$/i;
+const OWNER = /^(?:@[a-z0-9][a-z0-9_-]*(?:\/[\w.-]+)?|[^@\s]+@[^@\s]+)$/i;
 
 // CODEOWNERS rules in file order; GitHub applies the last one that matches.
 // Owners are lower-cased without the `@`; a team or an email never equals a
@@ -280,11 +280,9 @@ export function analyzeDiff(diffText, manifestGlobs, bans = []) {
     for (const file of framePaths) {
       hits.push({ file, line: null, kind: "frame", token: "frame path", message: MESSAGES.frame });
     }
-    if (framePaths.length) {
-      // A frame file quotes the bans in its own comments and tests, and every
-      // edit to it needs its owner's signature, so its lines are not scanned.
-      continue;
-    }
+    // A frame file quotes the bans in its own comments and tests, and every
+    // edit to it needs its owner's signature, so its lines are not scanned.
+    if (framePaths.includes(displayPath)) continue;
 
     // Banned text, on added lines only: existing code never blocks a PR.
     for (const { line, text } of f.added) {
@@ -411,7 +409,7 @@ const ALLOWED_SIGNERS_URL = new URL("../../.trellis/allowed_signers", import.met
 
 // Whether `signature` is `login`'s over `statement`, by a key in allowed_signers.
 export function signedBy(login, statement, signature) {
-  if (!/^[a-z0-9-]+$/.test(login)) return false;
+  if (!/^[a-z0-9_-]+$/.test(login)) return false;
   const dir = mkdtempSync(join(tmpdir(), "trellis-signature-"));
   try {
     const file = join(dir, "signature");
@@ -509,8 +507,10 @@ function git(args) {
   return execFileSync("git", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 }
 
+// A rename is a removal and an addition, as in `rawChanges`, so the file is
+// checked at its new path whatever git's rename detection is set to.
 function repoDiff(args) {
-  return git(["diff", "--unified=0", ...args]);
+  return git(["diff", "--unified=0", "--no-renames", ...args]);
 }
 
 // Each changed path's `oldMode newMode oldBlob newBlob status` for a range.
@@ -531,7 +531,7 @@ const CODEOWNERS_URL = new URL("../../.github/CODEOWNERS", import.meta.url);
 // branch. `ref` reads another commit's instead: `ratify` runs in whatever
 // branch is checked out and needs the frame the check will use. Throws, naming
 // the lines, for a frame line with an owner GitHub does not accept, and for a
-// root file there whose deciding line names no owner.
+// root file there whose deciding line is in the frame block and names no owner.
 function loadCodeowners(ref) {
   const text = ref ? git(["show", `${ref}:.github/CODEOWNERS`]) : readFileSync(CODEOWNERS_URL, "utf8");
   const rules = parseCodeowners(text);
@@ -546,7 +546,7 @@ function loadCodeowners(ref) {
       .split("\0")
       .filter((file) => file && isRoot(file) && matchesManifest(file, frame))
       .map((file) => decidingRule(file, rules))
-      .filter((rule) => rule.owners.length === 0)
+      .filter((rule) => rule.block && rule.owners.length === 0)
       .map((rule) => rule.pattern),
   );
   if (unowned.size > 0) {
