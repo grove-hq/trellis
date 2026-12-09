@@ -69,6 +69,16 @@ A signature counts only for the files `CODEOWNERS` gives that person, and for fr
 
 The key must be one that signs only after a physical act. The signer supplied here, `scripts/trellis/signers/touch-id.mjs`, uses Touch ID with a key held in a Mac's Secure Enclave.
 
+To make that key on a Mac, then add the printed public key to `.trellis/allowed_signers` under your GitHub login, in lower case:
+
+```sh
+sc_auth create-ctk-identity -l trellis-ratify -k p-256-ne -t bio -N "Trellis ratification"
+mkdir -p ~/.trellis && cd ~/.trellis && ssh-keygen -w /usr/lib/ssh-keychain.dylib -K -N ""
+cat ~/.trellis/id_ecdsa_sk_rk_trellis-ratify.pub
+```
+
+`ssh-keygen` asks for a PIN: press Enter. The signer reads the key from `~/.trellis/id_ecdsa_sk_rk_trellis-ratify`, or from `TRELLIS_KEY` if set.
+
 ## Guards that are not whole files
 
 Two more files in `.trellis/` cover guards smaller than a file. Both are optional: without the file, that check does not run.
