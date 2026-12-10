@@ -1,95 +1,100 @@
 # Design system
 
-One design system styles the app, and code stays within its tokens.
+Every application wants a consistent look and feel, and most have design standards behind it, such as a color scheme, spacing and accessibility. You can ask a coding agent to follow those standards, and human and automated code reviews can look for where it did not, but you are rolling the dice and hoping that the agent gets it right or that a reviewer catches it when it does not.
 
-## What the design system is, and who maintains it
+Trellis enforces the standards deterministically. The look and feel is specified in a few files, checks guarantee that the code matches them, and Trellis makes sure those checks are the ones that run, so a coding agent cannot work around them.
 
-In a Tailwind and shadcn/ui app, the design system is two things:
+The [sample app](https://github.com/grove-hq/trellis-sample) shows an implementation, built with Next.js, Tailwind v4 and shadcn/ui. This page explains how it works, in three parts. The same three steps work for other design systems:
 
-- **The token file.** This is the theme: the app's colors and radii, on Tailwind's spacing and type scales, with Tailwind's default palette switched off.
-- **The components built on it.** These are the shadcn/ui components, such as the button, card and dialog.
+1. Define the app's look and feel in a few files
+2. Enforce it, by checking that code follows those files
+3. Ensure the checks cannot be worked around
 
-Design maintains the design system by signing changes to two files: the token file and a short list of named exceptions. The components are part of the design system but are not in the frame. The tokens are the signed definition. The components are built from them, and lint checks them like any other code.
+After that, it is a good idea to have agents try to get code past the checks that does not follow your design system, and to close whatever they find (red teaming).
 
-An agent reaches for `bg-red-500` or a one-off pixel value because it makes the screen look right. Each diff is plausible, and the consistency erodes one diff at a time. The pattern fails in four ways:
+## Defining your app's look and feel
 
-- Styles arrive by a second route: another stylesheet, a `<style>` element, an inline style, or a build plugin that writes CSS.
-- A class holds a raw color or an arbitrary value.
-- An exception is added to get past lint, with no reason.
-- The token file is edited quietly, so "follow the design system" follows whatever it now says.
+### Background: how Tailwind and shadcn/ui work
 
-These files go in the frame:
+**Tailwind styles with classes in the markup.** It has no components. It gives you classes, and each class sets one thing on the element it is on:
 
-| File | Who signs | Why it needs a signature |
-| --- | --- | --- |
-| Token file | Design or engineering | It is the design system. A new token or a changed value changes the look of the whole app. |
-| Exceptions list | Design or engineering | Each entry lets a value through that no token gives. |
-| `components.json` | Engineering | The linter finds the token file through it. Pointed elsewhere, lint checks against another theme. |
-| Lint config | Engineering | It holds every rule on this page. |
-| Build config | Engineering | A PostCSS, Next or Babel plugin can write CSS of its own. |
+```tsx
+<div className="grid gap-4 p-6">
+```
 
-## Only the design system styles the app
+**The classes come from the theme.** The sample's token file defines `--primary`, and that is why `bg-primary`, `text-primary` and `border-primary` exist. Tailwind also offers two ways around the theme. It has a built-in palette, such as `bg-red-500`, and it accepts arbitrary values, such as `p-[13px]` or `bg-[#ff0000]`. These are what a coding agent reaches for.
 
-The only thing that produces CSS for the app is Tailwind, configured by the token file, with the shadcn/ui components on top. Nothing else writes CSS. Each rule below closes one other route. These rules are your own. They are about what goes into the build, so they are few and rarely change.
+**shadcn/ui supplies the components.** It is not a dependency. Adding a component copies its source into your repo, and from then on the file is yours. The sample has five, in [`src/components/ui`](https://github.com/grove-hq/trellis-sample/tree/main/src/components/ui): button, card, dialog, input and textarea. Each one is styled with Tailwind classes that name tokens, never fixed colors. The default button is `bg-primary text-primary-foreground`, so it takes whatever `--primary` is in the token file. App code then writes:
 
-- **One stylesheet.** This prevents a second stylesheet with colors and sizes of its own. Lint fails on any stylesheet other than the token file, on an import of one from code or from a package, and on a `<link>` to one.
-- **No styling in markup.** This prevents styles that skip the classes, and so skip every check on them. Lint fails on a `<style>` element, an inline style that sets a property, and markup written as a string, such as `dangerouslySetInnerHTML`.
-- **Nothing else generating CSS.** The general rule is that no CSS is generated except by Tailwind from the token file. A build plugin that emits CSS is prevented by putting the build config in the frame. Frame each config by every name its tool reads (`postcss.config.*`, not `postcss.config.mjs`), so a sibling file cannot take over. CSS that a library generates from JavaScript is not prevented yet; see below.
-- **And finally, the framework's own pages.** This prevents a built-in page, such as Next's 404 page, from showing colors that are not tokens. Replace each one with a page of your own.
+```tsx
+<Button>Save</Button>
+```
 
-## The design system is followed
+Use a shadcn/ui component where one exists, and Tailwind classes directly for what sits around the components: layout, spacing and text. Both end up as Tailwind classes, so both are checked the same way.
 
-Once the token file is the only source of styles, check that code uses its tokens.
+| Piece | What it does |
+| --- | --- |
+| Tailwind | Turns classes in the markup into CSS, from the theme |
+| Token file | Says what the theme's colors and radii are |
+| shadcn/ui | Supplies the components, already written against those tokens |
 
-- **No default palette.** Switch Tailwind v4's palette off with `--color-*: initial` in the theme. This is what makes "colors come from tokens" true: with the palette on, `bg-red-500` still generates CSS. Fail lint on an import of Tailwind's palette from code.
-- **A maintained linter checks the classes.** For Tailwind v4 and shadcn/ui, use [`@shadcn/lint`](https://github.com/shadcn-ui/lint). It fails on:
+Change one value in the token file and every button, dialog and input changes with it. That is why a token file can define the look, and why enforcing it comes down to two things: every class resolves to a token, and nothing else produces CSS.
+
+In the sample app, two files define the look and feel, and everything else must follow them:
+
+- **The token file, [`src/styles/tokens.css`](https://github.com/grove-hq/trellis-sample/blob/main/src/styles/tokens.css).** This is the theme: the app's colors and radii, on Tailwind's spacing and type scales, with Tailwind's default palette switched off. A class such as `bg-primary` exists because this file defines it.
+- **The exceptions list, [`src/styles/token-exceptions.json`](https://github.com/grove-hq/trellis-sample/blob/main/src/styles/token-exceptions.json).** This names the few values that no token gives, each with the reason it is allowed.
+
+These two files are all that design has to sign. Both are in the frame, in [`.github/CODEOWNERS`](https://github.com/grove-hq/trellis-sample/blob/main/.github/CODEOWNERS), so a change to either one needs a signature. In the sample, the design lead and an engineer co-own both files, and either signature clears a change. The shadcn/ui components are built from the tokens, and lint checks them like any other code, so they need no signature.
+
+## The look and feel is followed
+
+With the look and feel defined, lint checks that code uses its tokens. The rules are in [`eslint.config.mjs`](https://github.com/grove-hq/trellis-sample/blob/main/eslint.config.mjs).
+
+- **No default palette.** Tailwind v4's palette is switched off with `--color-*: initial` in the token file. This is what makes "colors come from tokens" true: with the palette on, `bg-red-500` still generates CSS. Lint also fails on an import of Tailwind's palette from code.
+- **A maintained linter checks the classes.** For Tailwind v4 and shadcn/ui, use [`@shadcn/lint`](https://github.com/shadcn-ui/lint). It finds the token file through [`components.json`](https://github.com/grove-hq/trellis-sample/blob/main/components.json), and it fails on:
   - a raw color, such as `bg-red-500`
   - an arbitrary value, such as `p-[13px]`
   - a class Tailwind cannot generate, such as `rounded-huge`
   - a class it cannot read, such as `` `bg-${color}` ``
-- **Exceptions are named.** Keep them in one list, each with its class and the reason it is allowed. The official shadcn/ui components hold a few arbitrary values, and this list is where they go. An entry from the sample:
+- **Exceptions are named.** The official shadcn/ui components hold a few arbitrary values. Each one is an entry in the exceptions list, with its class and the reason it is allowed. Lint fails on an entry with no reason, and on one that no code uses.
 
-  ```json
-  {
-    "class": "ring-[3px]",
-    "why": "The focus ring width of the official shadcn Button, Input and Textarea, kept as generated."
-  }
-  ```
+An entry from the sample:
 
-  Lint fails on an entry with no reason, and on one that no code uses.
+```json
+{
+  "class": "ring-[3px]",
+  "why": "The focus ring width of the official shadcn Button, Input and Textarea, kept as generated."
+}
+```
 
-## In the sample
+## Nothing else styles the app
 
-The [sample app](https://github.com/grove-hq/trellis-sample) does this with Next.js, Tailwind v4 and shadcn/ui:
+The checks above see Tailwind classes. A style that arrives any other way skips them. So the last step is to make sure the only thing that produces CSS for the app is Tailwind, configured by the token file, with the shadcn/ui components on top. Each rule below closes one other route. These rules are your own, and in the sample they are also in [`eslint.config.mjs`](https://github.com/grove-hq/trellis-sample/blob/main/eslint.config.mjs). They are about what goes into the build, so they are few and rarely change.
 
-| Problem | Prevention | In the sample |
-| --- | --- | --- |
-| A second stylesheet | Lint fails on any stylesheet but the token file, and on importing or linking one | [`eslint.config.mjs`](https://github.com/grove-hq/trellis-sample/blob/main/eslint.config.mjs) |
-| Styling in markup | Lint fails on `<style>`, inline styles, `dangerouslySetInnerHTML` and `srcDoc` | [`eslint.config.mjs`](https://github.com/grove-hq/trellis-sample/blob/main/eslint.config.mjs) |
-| A build plugin that writes CSS | The build config is in the frame, by every name | [`postcss.config.mjs`](https://github.com/grove-hq/trellis-sample/blob/main/postcss.config.mjs), framed in [`.github/CODEOWNERS`](https://github.com/grove-hq/trellis-sample/blob/main/.github/CODEOWNERS) |
-| Next's built-in 404 page | The app ships its own | [`src/app/not-found.tsx`](https://github.com/grove-hq/trellis-sample/blob/main/src/app/not-found.tsx) |
-| Tailwind's palette | Switched off in the theme | [`src/styles/tokens.css`](https://github.com/grove-hq/trellis-sample/blob/main/src/styles/tokens.css) |
-| Raw colors, arbitrary values, unknown or unreadable classes | `@shadcn/lint`, which finds the tokens through `components.json` | [`eslint.config.mjs`](https://github.com/grove-hq/trellis-sample/blob/main/eslint.config.mjs), [`components.json`](https://github.com/grove-hq/trellis-sample/blob/main/components.json) |
-| An exception with no reason, or no use | Lint fails on it | [`src/styles/token-exceptions.json`](https://github.com/grove-hq/trellis-sample/blob/main/src/styles/token-exceptions.json) |
-| The definition changed quietly | The design lead and an engineer co-own the token file and its exceptions; either signature clears a change | [`.github/CODEOWNERS`](https://github.com/grove-hq/trellis-sample/blob/main/.github/CODEOWNERS) |
+- **One stylesheet.** This prevents a second stylesheet with colors and sizes of its own. Lint fails on any stylesheet other than the token file, on an import of one from code or from a package, and on a `<link>` to one.
+- **No styling in markup.** This prevents styles that skip the classes. Lint fails on a `<style>` element, an inline style that sets a property, and markup written as a string, such as `dangerouslySetInnerHTML` or `srcDoc`.
+- **Nothing else generating CSS.** A build plugin can emit CSS of its own, so the build config is in the frame. Frame each config by every name its tool reads (`postcss.config.*`, not `postcss.config.mjs`), so a sibling file cannot take over. The sample's [`postcss.config.mjs`](https://github.com/grove-hq/trellis-sample/blob/main/postcss.config.mjs) is framed this way. CSS that a library generates from JavaScript is not prevented yet; see below.
+- **The framework's own pages.** A built-in page, such as Next's 404 page, shows colors that are not tokens. Replace each one with a page of your own, as the sample does in [`src/app/not-found.tsx`](https://github.com/grove-hq/trellis-sample/blob/main/src/app/not-found.tsx).
+- **The checks cannot be switched off.** The lint config and `components.json` are in the frame too, so changing a rule, or pointing the linter at another theme, needs a signature. Inline lint-disable comments are turned off.
 
 ## What this does not cover
 
 Lint catches what is written the ordinary way. It cannot see a value assembled at runtime.
 
-Only the design system styles the app:
+The look and feel is followed:
+
+- A value on the scale that is not a token, such as `p-13` or `shadow-2xl`.
+- A raw value passed through a CSS variable, or as a number to an icon prop such as `size={37}`.
+- A class joined from parts or read from data.
+- Whether the right token was chosen. That is review.
+
+Nothing else styles the app:
 
 - CSS a library generates from JavaScript, such as `next/font` or a CSS-in-JS package.
 - HTML React does not render: a route handler that returns a page, or an `.html` file in `public/`.
 - Styling set at runtime, such as `element.style` or an element made with `createElement`.
 - Image and SVG files.
 - A change to a dependency, which is not in the frame.
-
-The design system is followed:
-
-- A value on the scale that is not a token, such as `p-13` or `shadow-2xl`.
-- A raw value passed through a CSS variable, or as a number to an icon prop such as `size={37}`.
-- A class joined from parts or read from data.
-- Whether the right token was chosen. That is review.
 
 Two gaps in the linter are reported upstream: an arbitrary width variant such as `max-[913px]:` ([shadcn-ui/lint#189](https://github.com/shadcn-ui/lint/issues/189), fix proposed in [#191](https://github.com/shadcn-ui/lint/pull/191)), and a raw color on a component's prop ([shadcn-ui/lint#190](https://github.com/shadcn-ui/lint/issues/190)).
