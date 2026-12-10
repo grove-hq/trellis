@@ -19,10 +19,10 @@ After that, it is a good idea to have agents try to get code past the checks tha
 **Tailwind styles with classes in the markup.** It has no components. It gives you classes, and each class sets one thing on the element it is on:
 
 ```tsx
-<div className="grid gap-4 p-6">
+<p className="bg-primary text-primary-foreground rounded-md p-4">Saved</p>
 ```
 
-**The classes come from the theme.** The sample's token file defines `--primary`, and that is why `bg-primary`, `text-primary` and `border-primary` exist. Tailwind also offers two ways around the theme. It has a built-in palette, such as `bg-red-500`, and it accepts arbitrary values, such as `p-[13px]` or `bg-[#ff0000]`. These are what a coding agent reaches for.
+**The classes come from the theme.** In that example, `bg-primary` and `text-primary-foreground` exist because the sample's token file defines `--primary` and `--primary-foreground`. `rounded-md` comes from its `--radius`, and `p-4` from Tailwind's spacing scale. Tailwind also offers two ways around the theme. It has a built-in palette, such as `bg-red-500`, and it accepts arbitrary values, such as `p-[13px]` or `bg-[#ff0000]`. These are what a coding agent reaches for.
 
 **shadcn/ui supplies the components.** It is not a dependency. Adding a component copies its source into your repo, and from then on the file is yours. The sample has five, in [`src/components/ui`](https://github.com/grove-hq/trellis-sample/tree/main/src/components/ui): button, card, dialog, input and textarea. Each one is styled with Tailwind classes that name tokens, never fixed colors. The default button is `bg-primary text-primary-foreground`, so it takes whatever `--primary` is in the token file. App code then writes:
 
