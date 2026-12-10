@@ -22,9 +22,9 @@ After that, it is a good idea to have agents try to get code past the checks tha
 <p className="bg-primary text-primary-foreground rounded-md p-4">Saved</p>
 ```
 
-**The classes come from the theme.** In that example, `bg-primary` and `text-primary-foreground` exist because the sample's token file defines `--primary` and `--primary-foreground`. `rounded-md` comes from its `--radius`, and `p-4` from Tailwind's spacing scale. Tailwind also offers two ways around the theme. It has a built-in palette, such as `bg-red-500`, and it accepts arbitrary values, such as `p-[13px]` or `bg-[#ff0000]`. These are what a coding agent reaches for.
+**The classes come from the theme.** In that example, `bg-primary` and `text-primary-foreground` exist because the sample's token file defines `--primary` and `--primary-foreground`. `rounded-md` comes from its `--radius`, and `p-4` from Tailwind's spacing scale.
 
-**shadcn/ui supplies the components.** It is not a dependency. Adding a component copies its source into your repo, and from then on the file is yours. The sample has five, in [`src/components/ui`](https://github.com/grove-hq/trellis-sample/tree/main/src/components/ui): button, card, dialog, input and textarea. Each one is styled with Tailwind classes that name tokens, never fixed colors. The default button is `bg-primary text-primary-foreground`, so it takes whatever `--primary` is in the token file. App code then writes:
+**shadcn/ui supplies the components.** It is not a dependency. Adding a component copies its source into your repo, and from then on the file is yours. The sample's are in [`src/components/ui`](https://github.com/grove-hq/trellis-sample/tree/main/src/components/ui), such as the button, card and dialog. Each one is styled with Tailwind classes that name tokens, never fixed colors. The default button is `bg-primary text-primary-foreground`, so it takes whatever `--primary` is in the token file. App code then writes:
 
 ```tsx
 <Button>Save</Button>
@@ -40,12 +40,13 @@ Use a shadcn/ui component where one exists, and Tailwind classes directly for wh
 
 Change one value in the token file and every button, dialog and input changes with it. That is why a token file can define the look, and why enforcing it comes down to two things: every class resolves to a token, and nothing else produces CSS.
 
-In the sample app, two files define the look and feel, and everything else must follow them:
+In the sample app, three things define the look and feel, and everything else must follow them:
 
 - **The token file, [`src/styles/tokens.css`](https://github.com/grove-hq/trellis-sample/blob/main/src/styles/tokens.css).** This is the theme: the app's colors and radii, on Tailwind's spacing and type scales, with Tailwind's default palette switched off. A class such as `bg-primary` exists because this file defines it.
 - **The exceptions list, [`src/styles/token-exceptions.json`](https://github.com/grove-hq/trellis-sample/blob/main/src/styles/token-exceptions.json).** This names the few values that no token gives, each with the reason it is allowed.
+- **The components, [`src/components/ui`](https://github.com/grove-hq/trellis-sample/tree/main/src/components/ui).** These fix how the tokens are put together, such as a button's height, padding and states. App code uses them and does not style its own.
 
-These two files are all that design has to sign. Both are in the frame, in [`.github/CODEOWNERS`](https://github.com/grove-hq/trellis-sample/blob/main/.github/CODEOWNERS), so a change to either one needs a signature. In the sample, the design lead and an engineer co-own both files, and either signature clears a change. The shadcn/ui components are built from the tokens, and lint checks them like any other code, so they need no signature.
+These are all that design has to sign. All three are in the frame, in [`.github/CODEOWNERS`](https://github.com/grove-hq/trellis-sample/blob/main/.github/CODEOWNERS), so a change to any of them needs a signature, and so does a new component. In the sample, the design lead and an engineer co-own them, and either signature clears a change.
 
 ## The look and feel is followed
 
@@ -58,6 +59,7 @@ With the look and feel defined, lint checks that code uses its tokens. The rules
   - a class Tailwind cannot generate, such as `rounded-huge`
   - a class it cannot read, such as `` `bg-${color}` ``
 - **Exceptions are named.** The official shadcn/ui components hold a few arbitrary values. Each one is an entry in the exceptions list, with its class and the reason it is allowed. Lint fails on an entry with no reason, and on one that no code uses.
+- **Components are used.** Lint fails on a raw `<button>`, `<input>`, `<textarea>`, `<select>` or `<dialog>` outside `src/components/ui`, so app code cannot style its own. A hidden input is allowed, since it has no look.
 
 An entry from the sample:
 
@@ -88,6 +90,7 @@ The look and feel is followed:
 - A raw value passed through a CSS variable, or as a number to an icon prop such as `size={37}`.
 - A class joined from parts or read from data.
 - Whether the right token was chosen. That is review.
+- A hand-built version of a component that has no element of its own, such as a card made from a `div`.
 
 Nothing else styles the app:
 
