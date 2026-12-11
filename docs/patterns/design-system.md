@@ -22,7 +22,7 @@ After that, it is a good idea to have agents try to get code past the checks tha
 <p className="bg-primary text-primary-foreground rounded-md p-4">Saved</p>
 ```
 
-**These classes come from the theme, which the application provides.** The theme is the set of values Tailwind builds its classes from. An app declares it in its stylesheet. In the sample that stylesheet is [`src/styles/tokens.css`](https://github.com/grove-hq/trellis-sample/blob/main/src/styles/tokens.css), and this page calls it the token file. That is our name for it, not Tailwind's: a shadcn/ui project usually calls the same file `globals.css`. It has two parts:
+**These classes come from the theme, which the application provides.** The theme is the set of values Tailwind builds its classes from. An app declares it in its stylesheet, which in the sample is [`src/app/globals.css`](https://github.com/grove-hq/trellis-sample/blob/main/src/app/globals.css), where the shadcn/ui installer puts it. It holds the app's tokens, so this page calls it the token file. It has two parts:
 
 ```css
 /* The tokens: each value, by name. */
@@ -61,7 +61,7 @@ Change one value in the token file and every button, dialog and input changes wi
 
 In the sample app, three things define the look and feel, and everything else must follow them:
 
-- **The token file, [`src/styles/tokens.css`](https://github.com/grove-hq/trellis-sample/blob/main/src/styles/tokens.css).** This is the theme: the app's colors and radii, on Tailwind's spacing and type scales, with Tailwind's default palette switched off. A class such as `bg-primary` exists because this file defines it.
+- **The token file, [`src/app/globals.css`](https://github.com/grove-hq/trellis-sample/blob/main/src/app/globals.css).** This is the theme: the app's colors and radii, on Tailwind's spacing and type scales, with Tailwind's default palette switched off. A class such as `bg-primary` exists because this file defines it.
 - **The exceptions list, [`src/styles/token-exceptions.json`](https://github.com/grove-hq/trellis-sample/blob/main/src/styles/token-exceptions.json).** This names the few values that no token gives, each with the reason it is allowed.
 - **The components, [`src/components/ui`](https://github.com/grove-hq/trellis-sample/tree/main/src/components/ui).** These fix how the tokens are put together, such as a button's height, padding and states. App code uses them and does not style its own.
 
