@@ -16,13 +16,32 @@ After that, it is a good idea to have agents try to get code past the checks tha
 
 ### Background: how Tailwind and shadcn/ui work
 
-**Tailwind styles with classes in the markup.** It has no components. It gives you classes, and each class sets one thing on the element it is on:
+**Tailwind styles with classes in the markup.** It provides classes, and each class sets one thing on the element it is on:
 
 ```tsx
 <p className="bg-primary text-primary-foreground rounded-md p-4">Saved</p>
 ```
 
-**The classes come from the theme.** In that example, `bg-primary` and `text-primary-foreground` exist because the sample's token file defines `--primary` and `--primary-foreground`. `rounded-md` comes from its `--radius`, and `p-4` from Tailwind's spacing scale.
+**These classes come from the theme, which the application provides.** The theme is the set of values Tailwind builds its classes from. An app declares it in its stylesheet. In the sample that stylesheet is [`src/styles/tokens.css`](https://github.com/grove-hq/trellis-sample/blob/main/src/styles/tokens.css), and this page calls it the token file. That is our name for it, not Tailwind's: a shadcn/ui project usually calls the same file `globals.css`. It has two parts:
+
+```css
+/* The tokens: each value, by name. */
+:root {
+  --radius: 0.625rem;
+  --primary: oklch(0.79 0.16 75);
+  --primary-foreground: oklch(0.22 0.03 60);
+}
+
+/* The theme: which classes exist, and the token each one reads. */
+@theme inline {
+  --color-*: initial; /* switches off Tailwind's own colors */
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --radius-md: calc(var(--radius) - 2px);
+}
+```
+
+In the example above, `bg-primary` exists because the theme has `--color-primary`, `text-primary-foreground` because it has `--color-primary-foreground`, and `rounded-md` because it has `--radius-md`. `p-4` comes from Tailwind's spacing scale, which the sample keeps.
 
 **shadcn/ui supplies the components.** It is not a dependency. Adding a component copies its source into your repo, and from then on the file is yours. The sample's are in [`src/components/ui`](https://github.com/grove-hq/trellis-sample/tree/main/src/components/ui), such as the button, card and dialog. Each one is styled with Tailwind classes that name tokens, never fixed colors. The default button is `bg-primary text-primary-foreground`, so it takes whatever `--primary` is in the token file. App code then writes:
 
