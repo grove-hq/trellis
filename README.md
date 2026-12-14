@@ -46,6 +46,7 @@ Each pattern is an architectural guarantee and the way to enforce it. They are s
 
 - [Authentication](docs/patterns/authentication.md): no request reaches a handler without an authenticated caller.
 - [Tenant isolation](docs/patterns/tenant-isolation.md): no query reads or writes another tenant's data.
+- [Design system](docs/patterns/design-system.md): one design system styles the app, and code stays within its tokens.
 
 ## What Trellis does not do (a bit of a disclaimer)
 
