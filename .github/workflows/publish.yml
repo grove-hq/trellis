@@ -8,6 +8,7 @@ name: Publish to npm
 # afterwards. The workflow authenticates through npm trusted publishing, so
 # there is no token. Only the publish job can mint one: it checks out and
 # installs nothing, and its `npm-publish` environment deploys from `main` alone.
+# The pack job compiles the package, so it is the one that installs dependencies.
 
 on:
   push:
@@ -35,6 +36,18 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
       - name: Pack
         id: pack
         run: |
@@ -42,6 +55,7 @@ jobs:
             echo "package.json is private; nothing to publish."
             exit 0
           fi
+          pnpm build
           mkdir out
           npm pack --ignore-scripts --pack-destination out
           echo "version=$(jq -r .version package.json)" >> "$GITHUB_OUTPUT"

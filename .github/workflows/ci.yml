@@ -38,8 +38,18 @@ jobs:
       - name: Lint
         run: pnpm lint
 
+      - name: Typecheck
+        run: pnpm typecheck
+
       - name: Test
         run: pnpm test
+
+      - name: Build
+        run: pnpm build
+
+      # The tests run on the source; this loads what the package exports.
+      - name: Load the built entry
+        run: node -e 'import("@grovehq/trellis/eslint").then((m) => m.confineImport([], { files: ["**"], root: "/" }))'
 
       # The lockfile holds the newest supported ESLint; this is the oldest.
       - name: Test on ESLint 9
