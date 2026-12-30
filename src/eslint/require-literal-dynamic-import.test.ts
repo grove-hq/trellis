@@ -1,6 +1,6 @@
 import { RuleTester } from "eslint";
 import tsParser from "@typescript-eslint/parser";
-import rule from "./require-literal-dynamic-import.js";
+import rule from "./require-literal-dynamic-import.ts";
 
 const ruleTester = new RuleTester({
   languageOptions: {

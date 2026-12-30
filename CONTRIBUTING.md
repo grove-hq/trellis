@@ -13,10 +13,11 @@ For a new utility or pattern, open an issue before writing it, so we can agree o
 ```bash
 pnpm install
 pnpm lint
+pnpm typecheck
 pnpm test
 ```
 
-Both checks must pass. CI also runs the tests on the oldest supported ESLint (9).
+All three must pass. The tests run on the TypeScript source, which needs Node 22.18 or later. CI also runs them on the oldest supported ESLint (9).
 
 Keep a pull request to one change, add a test for what it fixes or adds, and say what changed and why in the description. If it changes behaviour a doc describes, update the doc in the same pull request.
 

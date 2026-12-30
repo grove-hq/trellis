@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { join, resolve } from "node:path";
 import { Linter, RuleTester } from "eslint";
 import tsParser from "@typescript-eslint/parser";
-import rule from "./confine-import.js";
+import rule from "./confine-import.ts";
 
 const ROOT = resolve("/repo");
-const at = (path) => join(ROOT, path);
+const at = (path: string) => join(ROOT, path);
 
 const ruleTester = new RuleTester({
   languageOptions: {
@@ -524,7 +524,7 @@ ruleTester.run("confine-import (Node built-ins)", rule, {
   ],
 });
 
-const lint = (cwd, root) =>
+const lint = (cwd: string, root: string) =>
   new Linter({ cwd }).verify(
     `import { HttpClient } from "acme-db/server";`,
     [

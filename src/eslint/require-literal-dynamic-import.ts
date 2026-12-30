@@ -10,8 +10,9 @@
 // merge a rule's settings, so a later config object setting that key for the
 // same files would replace this guard with no diagnostic.
 
-/** @type {import('eslint').Rule.RuleModule} */
-export default {
+import type { Rule } from "eslint";
+
+const rule: Rule.RuleModule = {
   meta: {
     type: "problem",
     docs: {
@@ -36,3 +37,5 @@ export default {
     };
   },
 };
+
+export default rule;
